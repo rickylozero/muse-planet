@@ -101,7 +101,7 @@ export default async function Home() {
             </div>
             <div className="hero-planet-badge hero-planet-badge--official">
               <span className="hero-planet-badge-icon"><Landmark size={17} aria-hidden="true" /></span>
-              <span><strong>教育局專區</strong><small>官方資訊好整理</small></span>
+              <span><strong>焦點資訊</strong><small>官方與重要消息整理</small></span>
             </div>
             <span className="hero-visual-index" aria-hidden="true">
               MUSE PLANET · GROW WITH WISDOM
@@ -146,26 +146,26 @@ export default async function Home() {
           <SectionHeading
             headingId="edb-title"
             icon={Landmark}
-            kicker="02 · EDB OFFICIAL"
-            title="教育局專區"
-            description="教育局官方資訊與原始來源，清楚收在一起。"
-            sideNote="官方消息 · 來源可追溯"
+            kicker="02 · FEATURED UPDATES"
+            title="焦點資訊"
+            description="教育局官方公告與重要升學教育消息，清楚收在一起。"
+            sideNote="重要消息 · 來源可追溯"
           />
           {homeContent.edbOfficialUnavailable ? (
             <ContentEmpty
-              title="教育局資訊暫時無法載入"
+              title="焦點資訊暫時無法載入"
               description="內容服務目前未能回應，請稍後再試。"
               unavailable
             />
           ) : homeContent.edbOfficial.length ? (
             <div className="content-card-list content-card-list--official">
               {homeContent.edbOfficial.map((item) => (
-                <ContentCard key={item.id} item={item} label="教育局官方資訊" />
+                <ContentCard key={item.id} item={item} label="焦點資訊" />
               ))}
             </div>
           ) : (
             <ContentEmpty
-              title="目前未有已發布的教育局資訊"
+              title="目前未有已發布的焦點資訊"
               description="草稿與未公開內容不會出現在前台。"
             />
           )}
