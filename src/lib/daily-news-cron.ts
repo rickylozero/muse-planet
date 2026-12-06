@@ -1,0 +1,603 @@
+import "server-only";
+
+import { z } from "zod";
+
+export const ORIGINAL_SOURCE_NAME = "沐智星球編輯部";
+export const ORIGINAL_SOURCE_URL = "https://www.muse-planet.com/#today";
+export const DEFAULT_NOTIFY_EMAIL = "museplanet.info@gmail.com";
+export const DEFAULT_FROM_EMAIL = "沐智星球親子平台 <onboarding@resend.dev>";
+
+const DEFAULT_GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+] as const;
+
+const RSS_TIMEOUT_MS = 10_000;
+const GEMINI_TIMEOUT_MS = 25_000;
+const RESEND_TIMEOUT_MS = 10_000;
+const MAX_RSS_CANDIDATES = 36;
+
+export type RssCandidate = {
+  index: number;
+  topic: string;
+  title: string;
+  link: string;
+  sourceName: string;
+  pubDate: string;
+};
+
+export type GeneratedDailyItem = {
+  kind: "news" | "trivia";
+  category: "daily_news";
+  title: string;
+  summary: string;
+  source_name: string;
+  source_url: string;
+};
+
+export type GenerationResult = {
+  items: GeneratedDailyItem[];
+  modelUsed: string;
+  rssCandidateCount: number;
+  editorialFocus: string | null;
+};
+
+export type EmailNotificationResult = {
+  sent: boolean;
+  provider: "resend";
+  to: string;
+  id?: string;
+  reason?: string;
+};
+
+export type HongKongDayRange = {
+  dateStr: string;
+  startIso: string;
+  endIso: string;
+};
+
+export function getHongKongDayRange(now = new Date()): HongKongDayRange {
+  const dateStr = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+
+  return {
+    dateStr,
+    startIso: new Date(`${dateStr}T00:00:00+08:00`).toISOString(),
+    endIso: new Date(`${dateStr}T23:59:59.999+08:00`).toISOString(),
+  };
+}
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => {
+      const parsed = Number(code);
+      return Number.isFinite(parsed) ? String.fromCodePoint(parsed) : "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractTag(block: string, tagName: string): string {
+  const regex = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tagName}>`, "i");
+  const match = regex.exec(block);
+  return match ? decodeXmlEntities(match[1]) : "";
+}
+
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseRssItems(xml: string, topic: string): Omit<RssCandidate, "index">[] {
+  const items: Omit<RssCandidate, "index">[] = [];
+  const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
+
+  let match: RegExpExecArray | null;
+  while ((match = itemRegex.exec(xml)) !== null) {
+    const block = match[1];
+    const rawTitle = extractTag(block, "title");
+    const link = extractTag(block, "link");
+    const pubDate = extractTag(block, "pubDate");
+    const sourceTag = extractTag(block, "source");
+
+    if (!rawTitle || !link || !isSafeHttpUrl(link)) continue;
+
+    let title = rawTitle;
+    let sourceName = sourceTag;
+
+    const dashIndex = rawTitle.lastIndexOf(" - ");
+    if (dashIndex > 6) {
+      const trailingSource = rawTitle.slice(dashIndex + 3).trim();
+      if (!sourceName) {
+        sourceName = trailingSource;
+      }
+      if (trailingSource === sourceName) {
+        title = rawTitle.slice(0, dashIndex).trim();
+      }
+    }
+
+    if (!sourceName) {
+      sourceName = "香港新聞媒體";
+    }
+
+    items.push({
+      topic,
+      title: title.slice(0, 200),
+      link,
+      sourceName: sourceName.slice(0, 120),
+      pubDate,
+    });
+  }
+
+  return items;
+}
+
+function buildGoogleNewsRssUrl(query: string): string {
+  const params = new URLSearchParams({
+    q: query,
+    hl: "zh-HK",
+    gl: "HK",
+    ceid: "HK:zh-Hant",
+  });
+  return `https://news.google.com/rss/search?${params.toString()}`;
+}
+
+export async function fetchHongKongNewsCandidates(
+  editorialFocus: string | null,
+): Promise<RssCandidate[]> {
+  const feeds: Array<{ topic: string; query: string }> = [
+    {
+      topic: "教育升學",
+      query: "香港 (教育 OR 升學 OR 教育局 OR DSE OR 小一 OR 中一) when:3d",
+    },
+    {
+      topic: "親子活動",
+      query: "香港 (親子活動 OR 親子好去處 OR 育兒 OR 兒童發展) when:3d",
+    },
+    {
+      topic: "學界賽事／運動員成就",
+      query: "香港 (學界 OR 體路 OR 香港運動員 OR 奪金 OR 學界比賽) when:3d",
+    },
+  ];
+
+  if (editorialFocus) {
+    feeds.unshift({
+      topic: `編輯焦點：${editorialFocus}`,
+      query: `香港 (${editorialFocus}) when:3d`,
+    });
+  }
+
+  const results = await Promise.allSettled(
+    feeds.map(async (feed) => {
+      const response = await fetch(buildGoogleNewsRssUrl(feed.query), {
+        headers: {
+          "User-Agent": "MusePlanetDailyNewsBot/1.0 (+https://www.muse-planet.com)",
+          Accept: "application/rss+xml, application/xml, text/xml",
+        },
+        cache: "no-store",
+        signal: AbortSignal.timeout(RSS_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        throw new Error(`RSS HTTP ${response.status} for ${feed.topic}`);
+      }
+
+      const xml = await response.text();
+      return parseRssItems(xml, feed.topic).slice(0, 12);
+    }),
+  );
+
+  const seenLinks = new Set<string>();
+  const seenTitles = new Set<string>();
+  const merged: RssCandidate[] = [];
+
+  for (const result of results) {
+    if (result.status !== "fulfilled") continue;
+    for (const item of result.value) {
+      const normalizedTitle = item.title.toLocaleLowerCase("zh-HK");
+      if (seenLinks.has(item.link) || seenTitles.has(normalizedTitle)) {
+        continue;
+      }
+      seenLinks.add(item.link);
+      seenTitles.add(normalizedTitle);
+      merged.push({
+        ...item,
+        index: merged.length + 1,
+      });
+      if (merged.length >= MAX_RSS_CANDIDATES) break;
+    }
+    if (merged.length >= MAX_RSS_CANDIDATES) break;
+  }
+
+  if (merged.length < 4) {
+    throw new Error(
+      `RSS 候選新聞不足（僅取得 ${merged.length} 則），無法產出 4 則真實新聞。`,
+    );
+  }
+
+  return merged;
+}
+
+const geminiPayloadSchema = z.object({
+  news: z
+    .array(
+      z.object({
+        candidate_index: z.number().int().positive(),
+        title: z.string().trim().min(4).max(200),
+        summary: z.string().trim().min(10).max(240),
+        source_name: z.string().trim().min(1).max(120).optional(),
+      }),
+    )
+    .length(4),
+  trivia: z.object({
+    title: z.string().trim().min(4).max(200),
+    summary: z.string().trim().min(10).max(240),
+  }),
+});
+
+function normalizeSummaryLength(raw: string): string | null {
+  const cleaned = raw.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(cleaned);
+
+  if (chars.length >= 60 && chars.length <= 100) {
+    return cleaned;
+  }
+
+  if (chars.length > 100) {
+    const sliced = chars.slice(0, 100).join("");
+    const lastStop = Math.max(
+      sliced.lastIndexOf("。"),
+      sliced.lastIndexOf("！"),
+      sliced.lastIndexOf("？"),
+    );
+    if (lastStop >= 59) {
+      return sliced.slice(0, lastStop + 1);
+    }
+    return `${chars.slice(0, 99).join("")}…`;
+  }
+
+  return null;
+}
+
+function getGeminiModelChain(): string[] {
+  const custom = process.env.GEMINI_MODEL?.trim();
+  if (!custom) return [...DEFAULT_GEMINI_MODELS];
+  return [custom, ...DEFAULT_GEMINI_MODELS.filter((model) => model !== custom)];
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function stripJsonCodeFence(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.startsWith("```")) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
+  }
+  return trimmed;
+}
+
+function buildGeminiPrompt(
+  candidates: RssCandidate[],
+  editorialFocus: string | null,
+  hktDate: string,
+): string {
+  const focusInstruction = editorialFocus
+    ? `【本期編輯焦點】：請優先圍繞「${editorialFocus}」挑選最相關的香港新聞，並將原創冷知識扣連此主題。`
+    : "【常規編輯原則】：請均衡涵蓋香港教育升學、親子活動與學界賽事／運動員成就。";
+
+  const candidateLines = candidates
+    .map(
+      (item) =>
+        `[${item.index}] (${item.topic}) 標題：${item.title}｜來源：${item.sourceName}｜時間：${item.pubDate || "近期"}`,
+    )
+    .join("\n");
+
+  return [
+    `你是「沐智星球親子平台 (Muse Planet)」的資深香港親子教育編輯。今天是香港時間 ${hktDate}。`,
+    focusInstruction,
+    "",
+    "請根據以下香港 Google News RSS 候選清單，完成兩項任務並嚴格輸出純 JSON（不可加任何額外說明文字）：",
+    "1. **嚴選 4 則真實新聞**（news 陣列，剛好 4 則，不可重複 `candidate_index`）：",
+    "   - 必須從下方候選清單中挑選對香港家長具參考價值的真實新聞（排除八卦、暴力、廣告、重複報導）。",
+    "   - `candidate_index` 必須對應清單編號；`title` 用清晰自然的香港繁體中文呈現重點。",
+    "   - `summary` 必須是 **70 至 92 個繁體中文字元**（嚴格介於 60–100 字元內，純文字無換行），客觀摘要事實，絕不可捏造原文未提及的數據或機構。",
+    "2. **撰寫 1 則原創親子／教育冷知識**（trivia 物件）：",
+    "   - `title` 必須包含「冷知識」字眼（例如「親子冷知識：…」或「學習冷知識：…」），溫和有趣、貼近香港家長與孩子日常。",
+    "   - `summary` 必須是 **70 至 92 個繁體中文字元**（嚴格介於 60–100 字元內，純文字無換行），分享具普遍教育／生活常識基礎的小知識；**嚴禁捏造具體百分比數據、虛構大學或研究機構名稱**。",
+    "",
+    "輸出 JSON 格式如下：",
+    '{ "news": [{ "candidate_index": 1, "title": "...", "summary": "...", "source_name": "..." }], "trivia": { "title": "親子冷知識：...", "summary": "..." } }',
+    "",
+    "候選新聞清單：",
+    candidateLines,
+  ].join("\n");
+}
+
+function validateAndBuildItems(
+  rawText: string,
+  candidates: RssCandidate[],
+): GeneratedDailyItem[] {
+  const parsedJson = JSON.parse(stripJsonCodeFence(rawText)) as unknown;
+  const parsed = geminiPayloadSchema.parse(parsedJson);
+
+  const candidateByIndex = new Map(candidates.map((item) => [item.index, item]));
+  const usedIndices = new Set<number>();
+  const items: GeneratedDailyItem[] = [];
+
+  for (const news of parsed.news) {
+    if (usedIndices.has(news.candidate_index)) {
+      throw new Error(`Gemini 回傳了重複的 candidate_index: ${news.candidate_index}`);
+    }
+    const candidate = candidateByIndex.get(news.candidate_index);
+    if (!candidate) {
+      throw new Error(`Gemini 回傳了不存在的 candidate_index: ${news.candidate_index}`);
+    }
+
+    const normalizedSummary = normalizeSummaryLength(news.summary);
+    if (!normalizedSummary) {
+      throw new Error(
+        `新聞摘要長度不足 60 字元（目前 ${Array.from(news.summary.trim()).length} 字元）`,
+      );
+    }
+
+    usedIndices.add(news.candidate_index);
+    items.push({
+      kind: "news",
+      category: "daily_news",
+      title: news.title.slice(0, 200),
+      summary: normalizedSummary,
+      source_name: (candidate.sourceName || news.source_name || "香港新聞媒體").slice(
+        0,
+        120,
+      ),
+      source_url: candidate.link,
+    });
+  }
+
+  const triviaSummary = normalizeSummaryLength(parsed.trivia.summary);
+  if (!triviaSummary) {
+    throw new Error(
+      `冷知識摘要長度不足 60 字元（目前 ${Array.from(parsed.trivia.summary.trim()).length} 字元）`,
+    );
+  }
+
+  const triviaTitle = parsed.trivia.title.includes("冷知識")
+    ? parsed.trivia.title
+    : `親子冷知識：${parsed.trivia.title}`;
+
+  items.push({
+    kind: "trivia",
+    category: "daily_news",
+    title: triviaTitle.slice(0, 200),
+    summary: triviaSummary,
+    source_name: ORIGINAL_SOURCE_NAME,
+    source_url: ORIGINAL_SOURCE_URL,
+  });
+
+  return items;
+}
+
+export async function generateDailyNewsItems(
+  hktDate: string,
+): Promise<GenerationResult> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("GEMINI_API_KEY 尚未設定。");
+  }
+
+  const editorialFocus = process.env.EDITORIAL_FOCUS?.trim() || null;
+  const candidates = await fetchHongKongNewsCandidates(editorialFocus);
+  const prompt = buildGeminiPrompt(candidates, editorialFocus, hktDate);
+  const models = getGeminiModelChain();
+  const attemptErrors: string[] = [];
+
+  for (const model of models) {
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.35,
+              responseMimeType: "application/json",
+            },
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+        });
+
+        if (!response.ok) {
+          const errorTag = `${model} attempt ${attempt}: HTTP ${response.status}`;
+          attemptErrors.push(errorTag);
+
+          if (isRetryableStatus(response.status) && attempt < 3) {
+            await sleep(800 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 300));
+            continue;
+          }
+          break;
+        }
+
+        const payload = (await response.json()) as {
+          candidates?: Array<{
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+        const rawText = payload.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? "")
+          .join("")
+          .trim();
+
+        if (!rawText) {
+          attemptErrors.push(`${model} attempt ${attempt}: empty response`);
+          if (attempt < 3) {
+            await sleep(600 * attempt);
+            continue;
+          }
+          break;
+        }
+
+        const items = validateAndBuildItems(rawText, candidates);
+        return {
+          items,
+          modelUsed: model,
+          rssCandidateCount: candidates.length,
+          editorialFocus,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unknown_error";
+        attemptErrors.push(`${model} attempt ${attempt}: ${message}`);
+        if (attempt < 3) {
+          await sleep(800 * Math.pow(2, attempt - 1));
+          continue;
+        }
+      }
+    }
+  }
+
+  throw new Error(`所有 Gemini 模型重試皆失敗：${attemptErrors.slice(-6).join(" | ")}`);
+}
+
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export async function sendApprovalNotificationEmail(params: {
+  hktDate: string;
+  items: GeneratedDailyItem[];
+  modelUsed: string;
+  editorialFocus: string | null;
+}): Promise<EmailNotificationResult> {
+  const to = process.env.NOTIFY_EMAIL_TO?.trim() || DEFAULT_NOTIFY_EMAIL;
+  const from = process.env.NOTIFY_EMAIL_FROM?.trim() || DEFAULT_FROM_EMAIL;
+  const resendApiKey = process.env.RESEND_API_KEY?.trim();
+
+  if (!resendApiKey) {
+    return {
+      sent: false,
+      provider: "resend",
+      to,
+      reason: "RESEND_API_KEY 尚未設定，已跳過寄信。",
+    };
+  }
+
+  const siteUrl = (
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://www.muse-planet.com"
+  ).replace(/\/+$/, "");
+  const adminUrl = `${siteUrl}/admin`;
+
+  const listHtml = params.items
+    .map(
+      (item, index) => `
+        <li style="margin-bottom: 12px; line-height: 1.6;">
+          <strong>${index + 1}. ${escapeHtml(item.title)}</strong>
+          <span style="color: #64748b; font-size: 13px;">（來源：${escapeHtml(item.source_name)}）</span><br />
+          <span style="color: #334155; font-size: 14px;">${escapeHtml(item.summary)}</span>
+        </li>`,
+    )
+    .join("");
+
+  const focusNote = params.editorialFocus
+    ? `<p style="color: #2d5a27; font-size: 14px;"><strong>本期編輯焦點：</strong>${escapeHtml(params.editorialFocus)}</p>`
+    : "";
+
+  const html = `
+    <div style="font-family: 'Noto Sans TC', 'PingFang TC', sans-serif; color: #1e293b; max-width: 640px; margin: 0 auto; padding: 20px;">
+      <h2 style="color: #2d5a27; margin-top: 0;">沐智星球今日快訊草稿已生成（${escapeHtml(params.hktDate)}）</h2>
+      <p style="font-size: 14px; color: #475569;">
+        系統已自動寫入 <strong>${params.items.length} 則</strong> <code>daily_news</code> 草稿（預設為 <code>draft</code> 且前台隱藏，24 小時後到期）。請前往後台審閱並開啟顯示：
+      </p>
+      ${focusNote}
+      <p style="margin: 20px 0;">
+        <a href="${escapeHtml(adminUrl)}" style="display: inline-block; background: #2d5a27; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 999px; font-weight: 600;">
+          前往後台審批 (/admin)
+        </a>
+      </p>
+      <ol style="padding-left: 20px;">${listHtml}</ol>
+      <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+      <p style="font-size: 12px; color: #94a3b8;">
+        由沐智星球每日快訊排程自動發送（使用模型：${escapeHtml(params.modelUsed)}）。
+      </p>
+    </div>
+  `;
+
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject: `【沐智星球】${params.hktDate} 今日快訊草稿已就緒（共 ${params.items.length} 則待審批）`,
+        html,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      return {
+        sent: false,
+        provider: "resend",
+        to,
+        reason: `Resend API HTTP ${response.status}`,
+      };
+    }
+
+    const data = (await response.json()) as { id?: string };
+    return {
+      sent: true,
+      provider: "resend",
+      to,
+      id: data.id,
+    };
+  } catch (error) {
+    return {
+      sent: false,
+      provider: "resend",
+      to,
+      reason: error instanceof Error ? error.message : "email_request_failed",
+    };
+  }
+}

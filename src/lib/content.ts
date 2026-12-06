@@ -108,7 +108,7 @@ export async function getHomeContent(): Promise<HomeContent> {
         .eq("is_visible", true)
         .gt("expires_at", now)
         .order("created_at", { ascending: false })
-        .limit(2),
+        .limit(5),
       supabase
         .from("contents")
         .select(CONTENT_COLUMNS)
