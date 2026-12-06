@@ -120,11 +120,38 @@ export async function getHomeContent(): Promise<HomeContent> {
         .limit(3),
     ]);
 
+    let dailyNews: ContentCardItem[] = [];
+    let dailyNewsUnavailable = false;
+
     if (dailyResult.error) {
       console.error("[content] Daily news query failed", {
         code: dailyResult.error.code,
       });
+      dailyNewsUnavailable = true;
+    } else {
+      dailyNews = normalizeRows(dailyResult.data);
+
+      if (dailyNews.length === 0) {
+        const fallbackDailyResult = await supabase
+          .from("contents")
+          .select(CONTENT_COLUMNS)
+          .eq("category", "daily_news")
+          .eq("status", "published")
+          .eq("is_visible", true)
+          .order("created_at", { ascending: false })
+          .limit(5);
+
+        if (fallbackDailyResult.error) {
+          console.error("[content] Daily news fallback query failed", {
+            code: fallbackDailyResult.error.code,
+          });
+          dailyNewsUnavailable = true;
+        } else {
+          dailyNews = normalizeRows(fallbackDailyResult.data);
+        }
+      }
     }
+
     if (officialResult.error) {
       console.error("[content] EDB query failed", {
         code: officialResult.error.code,
@@ -132,9 +159,9 @@ export async function getHomeContent(): Promise<HomeContent> {
     }
 
     return {
-      dailyNews: dailyResult.error ? [] : normalizeRows(dailyResult.data),
+      dailyNews,
       edbOfficial: officialResult.error ? [] : normalizeRows(officialResult.data),
-      dailyNewsUnavailable: Boolean(dailyResult.error),
+      dailyNewsUnavailable,
       edbOfficialUnavailable: Boolean(officialResult.error),
     };
   } catch {
