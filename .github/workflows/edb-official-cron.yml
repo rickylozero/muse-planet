@@ -1,0 +1,48 @@
+name: EDB Official Cron
+
+on:
+  schedule:
+    # 香港時間 (UTC+8) 每日上午 08:30、下午 14:30（API 端內建當日與 URL 防重複）
+    - cron: "30 0 * * *"
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "僅測試教育局 RSS 抓取與 Gemini 回應，不寫入資料庫與寄信"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: edb-official-cron
+  cancel-in-progress: false
+
+jobs:
+  trigger-edb-official:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger /api/cron/edb-official
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://www.muse-planet.com' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: CRON_SECRET GitHub Secret is not configured." >&2
+            exit 1
+          fi
+
+          BASE_URL="${SITE_URL%/}"
+          ENDPOINT="${BASE_URL}/api/cron/edb-official"
+          if [ "$DRY_RUN" = "true" ]; then
+            ENDPOINT="${ENDPOINT}?dryRun=true"
+          fi
+
+          curl --silent --show-error --fail-with-body \
+            --max-time 65 \
+            -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Accept: application/json" \
+            "$ENDPOINT"
+          echo ""

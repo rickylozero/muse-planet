@@ -48,6 +48,13 @@ function safeExternalUrl(value: unknown): string | null {
   }
 }
 
+function isBlockedTestContent(title: string, sourceName: string): boolean {
+  return (
+    title.toUpperCase().includes("MUSE-QA-") ||
+    sourceName.trim().includes("測試資料")
+  );
+}
+
 function toContentCardItem(value: unknown): ContentCardItem | null {
   const row = asRecord(value);
   if (
@@ -58,6 +65,10 @@ function toContentCardItem(value: unknown): ContentCardItem | null {
     typeof row.source_name !== "string" ||
     typeof row.created_at !== "string"
   ) {
+    return null;
+  }
+
+  if (isBlockedTestContent(row.title, row.source_name)) {
     return null;
   }
 
@@ -107,6 +118,8 @@ export async function getHomeContent(): Promise<HomeContent> {
         .eq("category", "daily_news")
         .eq("status", "published")
         .eq("is_visible", true)
+        .not("title", "ilike", "%MUSE-QA-%")
+        .not("source_name", "ilike", "%測試資料%")
         .gt("expires_at", now)
         .order("created_at", { ascending: false })
         .limit(5),
@@ -116,6 +129,8 @@ export async function getHomeContent(): Promise<HomeContent> {
         .eq("category", "edb_official")
         .eq("status", "published")
         .eq("is_visible", true)
+        .not("title", "ilike", "%MUSE-QA-%")
+        .not("source_name", "ilike", "%測試資料%")
         .or(`expires_at.is.null,expires_at.gt.${now}`)
         .order("created_at", { ascending: false })
         .limit(3),
@@ -139,6 +154,8 @@ export async function getHomeContent(): Promise<HomeContent> {
           .eq("category", "daily_news")
           .eq("status", "published")
           .eq("is_visible", true)
+          .not("title", "ilike", "%MUSE-QA-%")
+          .not("source_name", "ilike", "%測試資料%")
           .order("created_at", { ascending: false })
           .limit(5);
 
@@ -153,17 +170,45 @@ export async function getHomeContent(): Promise<HomeContent> {
       }
     }
 
+    let edbOfficial: ContentCardItem[] = [];
+    let edbOfficialUnavailable = false;
+
     if (officialResult.error) {
       console.error("[content] EDB query failed", {
         code: officialResult.error.code,
       });
+      edbOfficialUnavailable = true;
+    } else {
+      edbOfficial = normalizeRows(officialResult.data);
+
+      if (edbOfficial.length === 0) {
+        const fallbackOfficialResult = await supabase
+          .from("contents")
+          .select(CONTENT_COLUMNS)
+          .eq("category", "edb_official")
+          .eq("status", "published")
+          .eq("is_visible", true)
+          .not("title", "ilike", "%MUSE-QA-%")
+          .not("source_name", "ilike", "%測試資料%")
+          .order("created_at", { ascending: false })
+          .limit(3);
+
+        if (fallbackOfficialResult.error) {
+          console.error("[content] EDB fallback query failed", {
+            code: fallbackOfficialResult.error.code,
+          });
+          edbOfficialUnavailable = true;
+        } else {
+          edbOfficial = normalizeRows(fallbackOfficialResult.data);
+        }
+      }
     }
 
     return {
       dailyNews,
-      edbOfficial: officialResult.error ? [] : normalizeRows(officialResult.data),
+      edbOfficial,
       dailyNewsUnavailable,
-      edbOfficialUnavailable: Boolean(officialResult.error),
+      edbOfficialUnavailable,
     };
   } catch {
     console.error("[content] Supabase home feed request failed.");

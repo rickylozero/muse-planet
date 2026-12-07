@@ -13,12 +13,12 @@ const DEFAULT_GEMINI_MODELS = [
   "gemini-flash-latest",
 ] as const;
 
-const RSS_TIMEOUT_MS = 5_000;
+export const RSS_TIMEOUT_MS = 5_000;
 const GEMINI_TIMEOUT_MS = 15_000;
 const GEMINI_RETRY_DELAY_MS = 1_000;
 const GEMINI_MAX_ATTEMPTS_PER_MODEL = 2;
 const GEMINI_TOTAL_BUDGET_MS = 40_000;
-const RESEND_TIMEOUT_MS = 5_000;
+export const RESEND_TIMEOUT_MS = 5_000;
 const MAX_RSS_CANDIDATES = 24;
 
 export type RssCandidate = {
@@ -98,20 +98,27 @@ function extractTag(block: string, tagName: string): string {
   return match ? decodeXmlEntities(match[1]) : "";
 }
 
-function isSafeHttpUrl(raw: string): boolean {
+function resolveHttpUrl(raw: string, baseUrl?: string): string | null {
   try {
-    const parsed = new URL(raw);
-    return (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      !parsed.username &&
-      !parsed.password
-    );
+    const parsed = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+    if (
+      (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return null;
+    }
+    return parsed.toString();
   } catch {
-    return false;
+    return null;
   }
 }
 
-function parseRssItems(xml: string, topic: string): Omit<RssCandidate, "index">[] {
+export function parseRssItems(
+  xml: string,
+  topic: string,
+  options?: { defaultSourceName?: string; baseUrl?: string },
+): Omit<RssCandidate, "index">[] {
   const items: Omit<RssCandidate, "index">[] = [];
   const itemRegex = /<item\b[^>]*>([\s\S]*?)<\/item>/gi;
 
@@ -119,17 +126,18 @@ function parseRssItems(xml: string, topic: string): Omit<RssCandidate, "index">[
   while ((match = itemRegex.exec(xml)) !== null) {
     const block = match[1];
     const rawTitle = extractTag(block, "title");
-    const link = extractTag(block, "link");
+    const rawLink = extractTag(block, "link");
     const pubDate = extractTag(block, "pubDate");
     const sourceTag = extractTag(block, "source");
 
-    if (!rawTitle || !link || !isSafeHttpUrl(link)) continue;
+    const link = rawLink ? resolveHttpUrl(rawLink, options?.baseUrl) : null;
+    if (!rawTitle || !link) continue;
 
     let title = rawTitle;
     let sourceName = sourceTag;
 
     const dashIndex = rawTitle.lastIndexOf(" - ");
-    if (dashIndex > 6) {
+    if (!options?.defaultSourceName && dashIndex > 6) {
       const trailingSource = rawTitle.slice(dashIndex + 3).trim();
       if (!sourceName) {
         sourceName = trailingSource;
@@ -140,7 +148,7 @@ function parseRssItems(xml: string, topic: string): Omit<RssCandidate, "index">[
     }
 
     if (!sourceName) {
-      sourceName = "香港新聞媒體";
+      sourceName = options?.defaultSourceName || "香港新聞媒體";
     }
 
     items.push({
@@ -155,7 +163,7 @@ function parseRssItems(xml: string, topic: string): Omit<RssCandidate, "index">[
   return items;
 }
 
-function buildGoogleNewsRssUrl(query: string): string {
+export function buildGoogleNewsRssUrl(query: string): string {
   const params = new URLSearchParams({
     q: query,
     hl: "zh-HK",
@@ -258,7 +266,7 @@ const geminiPayloadSchema = z.object({
   }),
 });
 
-function normalizeSummaryLength(raw: string): string | null {
+export function normalizeSummaryLength(raw: string): string | null {
   const cleaned = raw.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
   const chars = Array.from(cleaned);
 
@@ -330,7 +338,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function stripJsonCodeFence(text: string): string {
+export function stripJsonCodeFence(text: string): string {
   const trimmed = text.trim();
   if (trimmed.startsWith("```")) {
     return trimmed
@@ -442,17 +450,16 @@ function validateAndBuildItems(
   return items;
 }
 
-export async function generateDailyNewsItems(
-  hktDate: string,
-): Promise<GenerationResult> {
+export async function runGeminiJsonWithValidation<T>(params: {
+  prompt: string;
+  logTag: string;
+  validate: (rawText: string) => T;
+}): Promise<{ data: T; modelUsed: string }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY 尚未設定。");
   }
 
-  const editorialFocus = process.env.EDITORIAL_FOCUS?.trim() || null;
-  const candidates = await fetchHongKongNewsCandidates(editorialFocus);
-  const prompt = buildGeminiPrompt(candidates, editorialFocus, hktDate);
   const models = getGeminiModelChain();
   const attemptErrors: string[] = [];
   const deadline = Date.now() + GEMINI_TOTAL_BUDGET_MS;
@@ -491,7 +498,7 @@ export async function generateDailyNewsItems(
             "X-goog-api-key": apiKey,
           },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
+            contents: [{ parts: [{ text: params.prompt }] }],
             generationConfig,
           }),
           cache: "no-store",
@@ -500,7 +507,7 @@ export async function generateDailyNewsItems(
 
         if (!response.ok) {
           const errorBody = await response.text().catch(() => "");
-          console.error("[daily-news-cron] Gemini API error response", {
+          console.error(`[${params.logTag}] Gemini API error response`, {
             model,
             attempt,
             status: response.status,
@@ -533,7 +540,7 @@ export async function generateDailyNewsItems(
         try {
           payload = JSON.parse(rawBody) as typeof payload;
         } catch {
-          console.error("[daily-news-cron] Gemini API non-JSON response", {
+          console.error(`[${params.logTag}] Gemini API non-JSON response`, {
             model,
             attempt,
             status: response.status,
@@ -549,7 +556,7 @@ export async function generateDailyNewsItems(
           .trim();
 
         if (!rawText) {
-          console.error("[daily-news-cron] Gemini API empty text response", {
+          console.error(`[${params.logTag}] Gemini API empty text response`, {
             model,
             attempt,
             endpoint,
@@ -571,19 +578,14 @@ export async function generateDailyNewsItems(
           break;
         }
 
-        const items = validateAndBuildItems(rawText, candidates);
-        return {
-          items,
-          modelUsed: model,
-          rssCandidateCount: candidates.length,
-          editorialFocus,
-        };
+        const data = params.validate(rawText);
+        return { data, modelUsed: model };
       } catch (error) {
         const message = error instanceof Error ? error.message : "unknown_error";
         const isTimeout =
           error instanceof Error &&
           (error.name === "TimeoutError" || error.name === "AbortError");
-        console.error("[daily-news-cron] Gemini API attempt failed", {
+        console.error(`[${params.logTag}] Gemini API attempt failed`, {
           model,
           attempt,
           isTimeout,
@@ -607,7 +609,28 @@ export async function generateDailyNewsItems(
   throw new Error(`所有 Gemini 模型重試皆失敗：${attemptErrors.slice(-6).join(" | ")}`);
 }
 
-function escapeHtml(input: string): string {
+export async function generateDailyNewsItems(
+  hktDate: string,
+): Promise<GenerationResult> {
+  const editorialFocus = process.env.EDITORIAL_FOCUS?.trim() || null;
+  const candidates = await fetchHongKongNewsCandidates(editorialFocus);
+  const prompt = buildGeminiPrompt(candidates, editorialFocus, hktDate);
+
+  const { data: items, modelUsed } = await runGeminiJsonWithValidation({
+    prompt,
+    logTag: "daily-news-cron",
+    validate: (rawText) => validateAndBuildItems(rawText, candidates),
+  });
+
+  return {
+    items,
+    modelUsed,
+    rssCandidateCount: candidates.length,
+    editorialFocus,
+  };
+}
+
+export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
