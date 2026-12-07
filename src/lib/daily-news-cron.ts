@@ -8,9 +8,9 @@ export const DEFAULT_NOTIFY_EMAIL = "museplanet.info@gmail.com";
 export const DEFAULT_FROM_EMAIL = "沐智星球親子平台 <onboarding@resend.dev>";
 
 const DEFAULT_GEMINI_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
+  "gemini-flash-latest",
+  "gemini-flash-lite-latest",
+  "gemini-3.5-flash-lite",
 ] as const;
 
 const RSS_TIMEOUT_MS = 10_000;
@@ -279,8 +279,14 @@ function normalizeSummaryLength(raw: string): string | null {
   return null;
 }
 
+function normalizeGeminiModelName(model: string): string {
+  return model.trim().replace(/^models\//i, "");
+}
+
 function getGeminiModelChain(): string[] {
-  const custom = process.env.GEMINI_MODEL?.trim();
+  const customRaw = process.env.GEMINI_MODEL?.trim();
+  if (!customRaw) return [...DEFAULT_GEMINI_MODELS];
+  const custom = normalizeGeminiModelName(customRaw);
   if (!custom) return [...DEFAULT_GEMINI_MODELS];
   return [custom, ...DEFAULT_GEMINI_MODELS.filter((model) => model !== custom)];
 }
@@ -427,10 +433,10 @@ export async function generateDailyNewsItems(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
+            "X-goog-api-key": apiKey,
           },
           body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
               temperature: 0.35,
               responseMimeType: "application/json",
@@ -441,7 +447,18 @@ export async function generateDailyNewsItems(
         });
 
         if (!response.ok) {
-          const errorTag = `${model} attempt ${attempt}: HTTP ${response.status}`;
+          const errorBody = await response.text().catch(() => "");
+          console.error("[daily-news-cron] Gemini API error response", {
+            model,
+            attempt,
+            status: response.status,
+            endpoint,
+            body: errorBody,
+          });
+          const compactBody = errorBody.replace(/\s+/g, " ").trim();
+          const errorTag = compactBody
+            ? `${model} attempt ${attempt}: HTTP ${response.status} - ${compactBody}`
+            : `${model} attempt ${attempt}: HTTP ${response.status}`;
           attemptErrors.push(errorTag);
 
           if (isRetryableStatus(response.status) && attempt < 3) {
@@ -451,18 +468,43 @@ export async function generateDailyNewsItems(
           break;
         }
 
-        const payload = (await response.json()) as {
+        const rawBody = await response.text();
+        let payload: {
           candidates?: Array<{
             content?: { parts?: Array<{ text?: string }> };
           }>;
         };
+        try {
+          payload = JSON.parse(rawBody) as typeof payload;
+        } catch {
+          console.error("[daily-news-cron] Gemini API non-JSON response", {
+            model,
+            attempt,
+            status: response.status,
+            endpoint,
+            body: rawBody,
+          });
+          throw new Error(`Invalid JSON response: ${rawBody}`);
+        }
+
         const rawText = payload.candidates?.[0]?.content?.parts
           ?.map((part) => part.text ?? "")
           .join("")
           .trim();
 
         if (!rawText) {
-          attemptErrors.push(`${model} attempt ${attempt}: empty response`);
+          console.error("[daily-news-cron] Gemini API empty text response", {
+            model,
+            attempt,
+            endpoint,
+            body: rawBody,
+          });
+          const compactBody = rawBody.replace(/\s+/g, " ").trim();
+          attemptErrors.push(
+            compactBody
+              ? `${model} attempt ${attempt}: empty response - ${compactBody}`
+              : `${model} attempt ${attempt}: empty response`,
+          );
           if (attempt < 3) {
             await sleep(600 * attempt);
             continue;
@@ -479,6 +521,11 @@ export async function generateDailyNewsItems(
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : "unknown_error";
+        console.error("[daily-news-cron] Gemini API attempt failed", {
+          model,
+          attempt,
+          message,
+        });
         attemptErrors.push(`${model} attempt ${attempt}: ${message}`);
         if (attempt < 3) {
           await sleep(800 * Math.pow(2, attempt - 1));
