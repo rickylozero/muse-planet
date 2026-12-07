@@ -21,19 +21,102 @@ function isOriginalTriviaItem(item: ContentCardItem): boolean {
   );
 }
 
+function isInternalSiteUrl(rawUrl: string): boolean {
+  try {
+    const { hostname } = new URL(rawUrl);
+    const normalized = hostname.toLowerCase();
+    return (
+      normalized === "muse-planet.com" ||
+      normalized.endsWith(".muse-planet.com") ||
+      normalized === "localhost"
+    );
+  } catch {
+    return false;
+  }
+}
+
+type ModalContentModel = {
+  paragraphs: string[];
+  highlights: string[];
+  parentTip: string | null;
+};
+
+function parseModalContent(rawText: string): ModalContentModel {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const paragraphs: string[] = [];
+  const highlights: string[] = [];
+  const tipLines: string[] = [];
+  let inTipSection = false;
+
+  const tipLinePattern = /^(?:💡\s*)?(?:沐智星球)?家長貼士[：:]?\s*(.*)$/;
+  const highlightsHeadingPattern = /^(?:📌\s*)?重點整理[：:]?$/;
+  const bulletPattern = /^(?:[-•・*▪▸]|\d+[.)、])\s+(.*)$/;
+
+  for (const line of lines) {
+    if (highlightsHeadingPattern.test(line)) {
+      inTipSection = false;
+      continue;
+    }
+
+    const tipMatch = tipLinePattern.exec(line);
+    if (tipMatch) {
+      inTipSection = true;
+      const inlineTip = tipMatch[1]?.trim();
+      if (inlineTip) {
+        tipLines.push(inlineTip);
+      }
+      continue;
+    }
+
+    if (inTipSection) {
+      tipLines.push(line);
+      continue;
+    }
+
+    const bulletMatch = bulletPattern.exec(line);
+    if (bulletMatch && bulletMatch[1]?.trim()) {
+      highlights.push(bulletMatch[1].trim());
+      continue;
+    }
+
+    paragraphs.push(line);
+  }
+
+  return {
+    paragraphs,
+    highlights,
+    parentTip: tipLines.length > 0 ? tipLines.join("\n") : null,
+  };
+}
+
 export function ContentCard({
   item,
   label,
+  inPageModal = false,
 }: {
   item: ContentCardItem;
   label: string;
+  inPageModal?: boolean;
 }) {
   const isOriginal = isOriginalTriviaItem(item);
+  const useModal = inPageModal || isOriginal;
+  const hasExternalSource =
+    item.sourceName.trim() !== ORIGINAL_SOURCE_NAME &&
+    !isInternalSiteUrl(item.sourceUrl);
+
   const [modalOpen, setModalOpen] = useState(false);
   const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const publishedDate = formatPublishedAt(item.createdAt);
+  const buttonText = inPageModal ? "閱讀重點" : "閱讀全文";
+
+  const detailText = item.body?.trim() || item.summary;
+  const parsedContent = parseModalContent(detailText);
 
   useEffect(() => {
     if (!modalOpen) return;
@@ -81,7 +164,7 @@ export function ContentCard({
             <Newspaper size={14} strokeWidth={1.9} aria-hidden="true" />
             <span>資料來源：{item.sourceName}</span>
           </p>
-          {isOriginal ? (
+          {useModal ? (
             <button
               ref={triggerRef}
               type="button"
@@ -89,9 +172,9 @@ export function ContentCard({
               onClick={() => setModalOpen(true)}
               aria-haspopup="dialog"
               aria-expanded={modalOpen}
-              aria-label={`閱讀全文：${item.title}，來源：${item.sourceName}`}
+              aria-label={`${buttonText}：${item.title}，來源：${item.sourceName}`}
             >
-              閱讀全文
+              {buttonText}
               <BookOpenText size={14} strokeWidth={1.8} aria-hidden="true" />
             </button>
           ) : (
@@ -130,7 +213,11 @@ export function ContentCard({
               <div className="content-modal-header">
                 <div className="content-modal-badges">
                   <span className="content-card-label">
-                    <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+                    {isOriginal ? (
+                      <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+                    ) : (
+                      <Newspaper size={13} strokeWidth={1.9} aria-hidden="true" />
+                    )}
                     {label}
                   </span>
                   <time className="content-card-date" dateTime={item.createdAt}>
@@ -154,14 +241,49 @@ export function ContentCard({
               </h2>
 
               <div className="content-modal-body">
-                <p>{item.summary}</p>
+                {parsedContent.paragraphs.length > 0 && (
+                  <div className="content-modal-paragraphs">
+                    {parsedContent.paragraphs.map((paragraph, index) => (
+                      <p key={`p-${index}`}>{paragraph}</p>
+                    ))}
+                  </div>
+                )}
+
+                {parsedContent.highlights.length > 0 && (
+                  <div className="content-modal-section">
+                    <p className="content-modal-section-heading">重點整理</p>
+                    <ul className="content-modal-highlights">
+                      {parsedContent.highlights.map((point, index) => (
+                        <li key={`h-${index}`}>{point}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {parsedContent.parentTip && (
+                  <div className="content-modal-tip">
+                    <p className="content-modal-tip-label">💡 沐智星球家長貼士</p>
+                    <p className="content-modal-tip-text">{parsedContent.parentTip}</p>
+                  </div>
+                )}
               </div>
 
               <div className="content-modal-footer">
-                <p className="content-card-source">
-                  <Newspaper size={14} strokeWidth={1.9} aria-hidden="true" />
-                  <span>資料來源：{item.sourceName}</span>
-                </p>
+                {hasExternalSource ? (
+                  <a
+                    className="content-modal-source-link"
+                    href={item.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    原始報導來源：{item.sourceName} ↗
+                  </a>
+                ) : (
+                  <p className="content-modal-source-note">
+                    <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+                    <span>資料來源：{item.sourceName}</span>
+                  </p>
+                )}
                 <button
                   type="button"
                   className="content-modal-dismiss"

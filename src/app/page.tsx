@@ -127,7 +127,7 @@ export default async function Home() {
           ) : homeContent.dailyNews.length ? (
             <div className="content-card-list">
               {homeContent.dailyNews.map((item) => (
-                <ContentCard key={item.id} item={item} label="今日快訊" />
+                <ContentCard key={item.id} item={item} label="今日快訊" inPageModal />
               ))}
             </div>
           ) : (

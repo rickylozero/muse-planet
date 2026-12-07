@@ -23,8 +23,9 @@ export function AdminLoginButton() {
       });
 
       if (error) throw error;
-    } catch (err: any) {
-      console.error("登入錯誤:", err.message);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("登入錯誤:", message);
       alert("登入失敗，請確認網路連線或稍後再試。");
       setIsLoading(false);
     }

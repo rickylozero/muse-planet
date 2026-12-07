@@ -9,6 +9,7 @@ export type ContentCardItem = {
   id: string;
   title: string;
   summary: string;
+  body?: string | null;
   sourceName: string;
   sourceUrl: string;
   createdAt: string;
