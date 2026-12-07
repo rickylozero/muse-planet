@@ -8,15 +8,18 @@ export const DEFAULT_NOTIFY_EMAIL = "museplanet.info@gmail.com";
 export const DEFAULT_FROM_EMAIL = "沐智星球親子平台 <onboarding@resend.dev>";
 
 const DEFAULT_GEMINI_MODELS = [
-  "gemini-flash-latest",
-  "gemini-flash-lite-latest",
   "gemini-3.5-flash-lite",
+  "gemini-flash-lite-latest",
+  "gemini-flash-latest",
 ] as const;
 
-const RSS_TIMEOUT_MS = 10_000;
-const GEMINI_TIMEOUT_MS = 25_000;
-const RESEND_TIMEOUT_MS = 10_000;
-const MAX_RSS_CANDIDATES = 36;
+const RSS_TIMEOUT_MS = 5_000;
+const GEMINI_TIMEOUT_MS = 15_000;
+const GEMINI_RETRY_DELAY_MS = 1_000;
+const GEMINI_MAX_ATTEMPTS_PER_MODEL = 2;
+const GEMINI_TOTAL_BUDGET_MS = 40_000;
+const RESEND_TIMEOUT_MS = 5_000;
+const MAX_RSS_CANDIDATES = 24;
 
 export type RssCandidate = {
   index: number;
@@ -203,7 +206,7 @@ export async function fetchHongKongNewsCandidates(
       }
 
       const xml = await response.text();
-      return parseRssItems(xml, feed.topic).slice(0, 12);
+      return parseRssItems(xml, feed.topic).slice(0, 8);
     }),
   );
 
@@ -289,6 +292,34 @@ function getGeminiModelChain(): string[] {
   const custom = normalizeGeminiModelName(customRaw);
   if (!custom) return [...DEFAULT_GEMINI_MODELS];
   return [custom, ...DEFAULT_GEMINI_MODELS.filter((model) => model !== custom)];
+}
+
+type GeminiThinkingConfig =
+  | { thinkingBudget: number }
+  | { thinkingLevel: "MINIMAL" | "LOW" };
+
+function buildThinkingConfig(model: string): GeminiThinkingConfig | undefined {
+  const lower = model.toLowerCase();
+  // Gemini 2.5 models disable thinking via thinkingBudget: 0.
+  // Gemini 3.5 Flash-Lite and -latest aliases reject thinkingBudget: 0 with HTTP 400.
+  if (lower.startsWith("gemini-2.5-")) {
+    return { thinkingBudget: 0 };
+  }
+  if (
+    lower.startsWith("gemini-3.5-flash") ||
+    lower.startsWith("gemini-3.6-flash") ||
+    lower.startsWith("gemini-3.1-flash-lite")
+  ) {
+    return { thinkingLevel: "MINIMAL" };
+  }
+  if (
+    lower.startsWith("gemini-3.7-flash") ||
+    lower.startsWith("gemini-3.8-flash") ||
+    lower === "gemini-flash-latest"
+  ) {
+    return { thinkingLevel: "LOW" };
+  }
+  return undefined;
 }
 
 function isRetryableStatus(status: number): boolean {
@@ -424,11 +455,35 @@ export async function generateDailyNewsItems(
   const prompt = buildGeminiPrompt(candidates, editorialFocus, hktDate);
   const models = getGeminiModelChain();
   const attemptErrors: string[] = [];
+  const deadline = Date.now() + GEMINI_TOTAL_BUDGET_MS;
 
   for (const model of models) {
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    if (deadline - Date.now() < 3_000) {
+      attemptErrors.push(`${model}: skipped (total timeout budget exhausted)`);
+      break;
+    }
+
+    const thinkingConfig = buildThinkingConfig(model);
+
+    for (let attempt = 1; attempt <= GEMINI_MAX_ATTEMPTS_PER_MODEL; attempt += 1) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs < 3_000) {
+        attemptErrors.push(`${model} attempt ${attempt}: skipped (total timeout budget exhausted)`);
+        break;
+      }
+
+      const attemptTimeoutMs = Math.min(GEMINI_TIMEOUT_MS, remainingMs);
+
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const generationConfig: Record<string, unknown> = {
+          temperature: 0.35,
+          responseMimeType: "application/json",
+        };
+        if (thinkingConfig) {
+          generationConfig.thinkingConfig = thinkingConfig;
+        }
+
         const response = await fetch(endpoint, {
           method: "POST",
           headers: {
@@ -437,13 +492,10 @@ export async function generateDailyNewsItems(
           },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0.35,
-              responseMimeType: "application/json",
-            },
+            generationConfig,
           }),
           cache: "no-store",
-          signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+          signal: AbortSignal.timeout(attemptTimeoutMs),
         });
 
         if (!response.ok) {
@@ -461,8 +513,12 @@ export async function generateDailyNewsItems(
             : `${model} attempt ${attempt}: HTTP ${response.status}`;
           attemptErrors.push(errorTag);
 
-          if (isRetryableStatus(response.status) && attempt < 3) {
-            await sleep(800 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 300));
+          if (
+            isRetryableStatus(response.status) &&
+            attempt < GEMINI_MAX_ATTEMPTS_PER_MODEL &&
+            deadline - Date.now() > GEMINI_RETRY_DELAY_MS + 3_000
+          ) {
+            await sleep(GEMINI_RETRY_DELAY_MS);
             continue;
           }
           break;
@@ -505,8 +561,11 @@ export async function generateDailyNewsItems(
               ? `${model} attempt ${attempt}: empty response - ${compactBody}`
               : `${model} attempt ${attempt}: empty response`,
           );
-          if (attempt < 3) {
-            await sleep(600 * attempt);
+          if (
+            attempt < GEMINI_MAX_ATTEMPTS_PER_MODEL &&
+            deadline - Date.now() > GEMINI_RETRY_DELAY_MS + 3_000
+          ) {
+            await sleep(GEMINI_RETRY_DELAY_MS);
             continue;
           }
           break;
@@ -521,14 +580,24 @@ export async function generateDailyNewsItems(
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : "unknown_error";
+        const isTimeout =
+          error instanceof Error &&
+          (error.name === "TimeoutError" || error.name === "AbortError");
         console.error("[daily-news-cron] Gemini API attempt failed", {
           model,
           attempt,
+          isTimeout,
           message,
         });
         attemptErrors.push(`${model} attempt ${attempt}: ${message}`);
-        if (attempt < 3) {
-          await sleep(800 * Math.pow(2, attempt - 1));
+        if (isTimeout) {
+          break;
+        }
+        if (
+          attempt < GEMINI_MAX_ATTEMPTS_PER_MODEL &&
+          deadline - Date.now() > GEMINI_RETRY_DELAY_MS + 3_000
+        ) {
+          await sleep(GEMINI_RETRY_DELAY_MS);
           continue;
         }
       }

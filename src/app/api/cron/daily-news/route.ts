@@ -43,6 +43,7 @@ function isAuthorizedCronRequest(request: NextRequest, expectedSecret: string): 
 }
 
 async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
+  const startedAt = Date.now();
   const cronSecret = process.env.CRON_SECRET?.trim();
   if (!cronSecret) {
     return json(
@@ -97,6 +98,7 @@ async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
           reason: "already_generated_today",
           hktDate: hktDay.dateStr,
           existingCount: count,
+          durationMs: Date.now() - startedAt,
         });
       }
     } catch {
@@ -120,6 +122,7 @@ async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
         message,
         dryRun,
         hktDate: hktDay.dateStr,
+        durationMs: Date.now() - startedAt,
       },
       502,
     );
@@ -135,6 +138,7 @@ async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
       editorialFocus: generation.editorialFocus,
       itemCount: generation.items.length,
       items: generation.items,
+      durationMs: Date.now() - startedAt,
     });
   }
 
@@ -195,6 +199,7 @@ async function handleCronRequest(request: NextRequest): Promise<NextResponse> {
       insertedCount: insertedRows.length,
       insertedIds: insertedRows.map((row) => row.id),
       emailNotification,
+      durationMs: Date.now() - startedAt,
     },
     201,
   );
