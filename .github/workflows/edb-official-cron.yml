@@ -2,9 +2,9 @@ name: EDB Official Cron
 
 on:
   schedule:
-    # 香港時間 (UTC+8) 每日上午 08:30、下午 14:30（API 端內建當日與 URL 防重複）
-    - cron: "30 0 * * *"
-    - cron: "30 6 * * *"
+    # 主要排程已交由 vercel.json (Vercel Cron) 於香港時間每日 08:00-08:59 觸發；
+    # 此處保留 GitHub Actions 離峰分鐘作為備援（API 端內建同日與 URL 防重複）
+    - cron: "43 0 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

@@ -2,10 +2,10 @@ name: Daily News Cron
 
 on:
   schedule:
-    # 香港時間 (UTC+8) 每日上午 07:10、08:10、09:10（防漏跑 3 次機會，API 端內建防重複）
-    - cron: "10 23 * * *"
-    - cron: "10 0 * * *"
-    - cron: "10 1 * * *"
+    # 主要排程已交由 vercel.json (Vercel Cron) 於香港時間每日 07:00-07:59 觸發；
+    # 此處保留 GitHub Actions 離峰分鐘作為備援（API 端內建同日防重複）
+    - cron: "17 23 * * *"
+    - cron: "37 0 * * *"
   workflow_dispatch:
     inputs:
       dry_run:
