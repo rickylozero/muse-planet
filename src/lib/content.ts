@@ -219,3 +219,41 @@ export async function getHomeContent(): Promise<HomeContent> {
     };
   }
 }
+
+export async function getTopicContents(
+  categories: ReadonlyArray<string>,
+  limit = 12,
+): Promise<ContentCardItem[]> {
+  if (!categories.length || !isSupabaseAdminConfigured()) {
+    return [];
+  }
+
+  try {
+    const supabase = createSupabaseAdminClient();
+    const now = new Date().toISOString();
+    const { data, error } = await supabase
+      .from("contents")
+      .select(CONTENT_COLUMNS)
+      .in("category", [...categories])
+      .eq("status", "published")
+      .eq("is_visible", true)
+      .not("title", "ilike", "%MUSE-QA-%")
+      .not("source_name", "ilike", "%測試資料%")
+      .or(`expires_at.is.null,expires_at.gt.${now}`)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error) {
+      console.error("[content] Topic query failed", {
+        code: error.code,
+        categories,
+      });
+      return [];
+    }
+
+    return normalizeRows(data);
+  } catch {
+    console.error("[content] Supabase topic feed request failed.");
+    return [];
+  }
+}

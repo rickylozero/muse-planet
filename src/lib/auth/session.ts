@@ -230,6 +230,28 @@ export function getRequestAdmin(request: NextRequest): AdminSession | null {
 }
 
 export function isSameSessionOrigin(session: AdminSession, request: NextRequest): boolean {
-  if (!session.origin) return false;
-  return getVerifiedApplicationOrigin(request, session.origin) === session.origin;
+  if (session.origin) {
+    return getVerifiedApplicationOrigin(request, session.origin) === session.origin;
+  }
+
+  const requestOrigin = getSafeApplicationOrigin(request.nextUrl.origin);
+  if (!requestOrigin) return false;
+
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin") return false;
+
+  const headerOrigin = getSafeApplicationOrigin(request.headers.get("origin") ?? "");
+  if (headerOrigin && headerOrigin !== requestOrigin) return false;
+
+  const referer = request.headers.get("referer");
+  if (referer) {
+    try {
+      const refererOrigin = getSafeApplicationOrigin(new URL(referer).origin);
+      if (refererOrigin !== requestOrigin) return false;
+    } catch {
+      return false;
+    }
+  }
+
+  return headerOrigin === requestOrigin || fetchSite === "same-origin";
 }

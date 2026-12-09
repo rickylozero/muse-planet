@@ -19,6 +19,7 @@ import { SiteHeader } from "@/components/site-header";
 import { getHomeContent } from "@/lib/content";
 
 type Topic = {
+  slug: string;
   number: string;
   label: string;
   title: string;
@@ -29,6 +30,7 @@ type Topic = {
 
 const topics: Topic[] = [
   {
+    slug: "education-paths",
     number: "01",
     label: "EDUCATION PATHS",
     title: "升學遊學",
@@ -37,6 +39,7 @@ const topics: Topic[] = [
     tone: "sage",
   },
   {
+    slug: "study-skills",
     number: "02",
     label: "LITTLE STEPS",
     title: "學習技巧",
@@ -45,6 +48,7 @@ const topics: Topic[] = [
     tone: "clay",
   },
   {
+    slug: "health-tips",
     number: "03",
     label: "HEALTH TIPS",
     title: "健康 Tips",
@@ -182,8 +186,14 @@ export default async function Home() {
               sideNote="挑一個此刻最關心的方向"
             />
             <div className="topic-grid">
-              {topics.map(({ number, label, title, description, Icon, tone }) => (
-                <article className="topic-card" data-tone={tone} key={number}>
+              {topics.map(({ slug, number, label, title, description, Icon, tone }) => (
+                <Link
+                  className="topic-card"
+                  data-tone={tone}
+                  href={`/topics/${slug}`}
+                  key={slug}
+                  aria-label={`探索「${title}」主題文章`}
+                >
                   <div className="topic-card-top">
                     <span className="topic-number">{number} / 03</span>
                     <span className="topic-icon" aria-hidden="true">
@@ -196,7 +206,7 @@ export default async function Home() {
                   <span className="topic-arrow" aria-hidden="true">
                     <ArrowUpRight size={17} strokeWidth={1.7} />
                   </span>
-                </article>
+                </Link>
               ))}
             </div>
           </div>

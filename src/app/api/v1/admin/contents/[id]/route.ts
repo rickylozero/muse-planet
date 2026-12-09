@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getRequestAdmin, isSameSessionOrigin } from "@/lib/auth/session";
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 const Id = z.string().uuid();
 const Operation = z.discriminatedUnion("action", [
   z.object({ action: z.literal("set_visibility"), is_visible: z.boolean() }).strict(),
+  z.object({ action: z.literal("publish_draft") }).strict(),
   z.object({ action: z.literal("approve_edb_draft") }).strict(),
 ]);
 const RESULT_COLUMNS = "id,category,status,is_visible";
@@ -20,6 +22,13 @@ function json(body: unknown, status = 200) {
     status,
     headers: { "Cache-Control": "no-store, max-age=0" },
   });
+}
+
+function revalidatePublicContentPaths() {
+  revalidatePath("/");
+  revalidatePath("/topics/education-paths");
+  revalidatePath("/topics/study-skills");
+  revalidatePath("/topics/health-tips");
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
@@ -46,34 +55,50 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   try {
     const supabase = createSupabaseAdminClient();
-    const result = operation.data.action === "set_visibility"
-      ? await supabase
-          .from("contents")
-          .update({ is_visible: operation.data.is_visible })
-          .eq("id", id)
-          .select(RESULT_COLUMNS)
-          .maybeSingle()
-      : await supabase
-          .from("contents")
-          .update({ status: "published" })
-          .eq("id", id)
-          .eq("category", "edb_official")
-          .eq("status", "draft")
-          .select(RESULT_COLUMNS)
-          .maybeSingle();
+    const result =
+      operation.data.action === "set_visibility"
+        ? await supabase
+            .from("contents")
+            .update({ is_visible: operation.data.is_visible })
+            .eq("id", id)
+            .select(RESULT_COLUMNS)
+            .maybeSingle()
+        : operation.data.action === "publish_draft"
+          ? await supabase
+              .from("contents")
+              .update({ status: "published", is_visible: true })
+              .eq("id", id)
+              .eq("status", "draft")
+              .select(RESULT_COLUMNS)
+              .maybeSingle()
+          : await supabase
+              .from("contents")
+              .update({ status: "published", is_visible: true })
+              .eq("id", id)
+              .eq("category", "edb_official")
+              .eq("status", "draft")
+              .select(RESULT_COLUMNS)
+              .maybeSingle();
 
     if (result.error) {
       console.error("[cms] Content update failed", { code: result.error.code });
       return json({ error: "content_update_unavailable" }, 503);
     }
     if (!result.data) {
-      return json({
-        error: operation.data.action === "approve_edb_draft"
-          ? "edb_draft_not_found_or_already_reviewed"
-          : "content_not_found",
-      }, operation.data.action === "approve_edb_draft" ? 409 : 404);
+      const isPublishAction =
+        operation.data.action === "publish_draft" ||
+        operation.data.action === "approve_edb_draft";
+      return json(
+        {
+          error: isPublishAction
+            ? "draft_not_found_or_already_published"
+            : "content_not_found",
+        },
+        isPublishAction ? 409 : 404,
+      );
     }
 
+    revalidatePublicContentPaths();
     return json({ content: result.data });
   } catch {
     console.error("[cms] Content update request failed.");

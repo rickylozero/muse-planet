@@ -31,7 +31,7 @@ export default async function AdminPage() {
         <aside className="admin-sidebar" aria-label="後台導覽">
           <p className="admin-sidebar-kicker">WORKSPACE</p>
           <a href="#content-list" aria-current="page">內容管理</a>
-          <p className="admin-sidebar-note">依分類檢視摘要、管理前台顯示，並審核教育局官方草稿。</p>
+          <p className="admin-sidebar-note">依分類檢視摘要、一鍵發布草稿，並隨時切換前台顯示。</p>
           <Link className="admin-sidebar-home" href="/">← 返回公開網站</Link>
         </aside>
 
@@ -40,7 +40,7 @@ export default async function AdminPage() {
             <div>
               <p className="admin-kicker">EDITORIAL DESK · CONTENT REVIEW</p>
               <h1 id="admin-title">內容管理</h1>
-              <p>先確認來源與摘要，再核准教育局資訊；前台顯示狀態可獨立切換。</p>
+              <p>確認來源與摘要後，按「一鍵發布」即可同步上架至首頁；已上架項目可獨立切換顯示或隱藏。</p>
             </div>
             <span className="admin-live-note"><span aria-hidden="true" />變更即時寫入 Supabase</span>
           </div>
