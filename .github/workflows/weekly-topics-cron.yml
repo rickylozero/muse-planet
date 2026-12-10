@@ -1,0 +1,47 @@
+name: Weekly Topics Cron
+
+on:
+  schedule:
+    # 每週一香港時間 08:30（UTC 00:30）自動生成三大主題原創文章草稿
+    - cron: "30 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "僅測試 Gemini 三大主題文章生成，不寫入資料庫與寄信"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: weekly-topics-cron
+  cancel-in-progress: false
+
+jobs:
+  trigger-weekly-topics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger /api/cron/weekly-topics
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://www.muse-planet.com' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: CRON_SECRET GitHub Secret is not configured." >&2
+            exit 1
+          fi
+
+          BASE_URL="${SITE_URL%/}"
+          ENDPOINT="${BASE_URL}/api/cron/weekly-topics"
+          if [ "$DRY_RUN" = "true" ]; then
+            ENDPOINT="${ENDPOINT}?dryRun=true"
+          fi
+
+          curl --silent --show-error --fail-with-body \
+            --max-time 65 \
+            -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Accept: application/json" \
+            "$ENDPOINT"
+          echo ""

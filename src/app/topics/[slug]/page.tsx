@@ -8,11 +8,11 @@ import {
   Clock3,
   Compass,
   HeartPulse,
-  Orbit,
   Sparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ContentCard } from "@/components/content-card";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getTopicContents } from "@/lib/content";
 import { getTopicBySlug, TOPICS, type TopicSlug } from "@/lib/topics";
@@ -191,16 +191,7 @@ export default async function TopicHubPage({ params }: PageProps) {
         </section>
       </main>
 
-      <footer className="site-footer">
-        <div className="page-shell footer-inner">
-          <Link className="footer-brand" href="/">
-            <Orbit size={18} strokeWidth={1.6} aria-hidden="true" />
-            <span>沐智星球親子平台</span>
-          </Link>
-          <p>把資訊梳理好，陪孩子自在成長。</p>
-          <span className="footer-mark">MUSE PLANET · GROW WITH WISDOM</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

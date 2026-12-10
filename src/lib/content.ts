@@ -17,6 +17,7 @@ export type ContentCardItem = {
 
 export type HomeContent = {
   dailyNews: ContentCardItem[];
+  pastDailyNews: ContentCardItem[];
   edbOfficial: ContentCardItem[];
   dailyNewsUnavailable: boolean;
   edbOfficialUnavailable: boolean;
@@ -95,6 +96,7 @@ function normalizeRows(rows: unknown): ContentCardItem[] {
 export async function getHomeContent(): Promise<HomeContent> {
   const empty: HomeContent = {
     dailyNews: [],
+    pastDailyNews: [],
     edbOfficial: [],
     dailyNewsUnavailable: false,
     edbOfficialUnavailable: false,
@@ -111,7 +113,7 @@ export async function getHomeContent(): Promise<HomeContent> {
   try {
     const supabase = createSupabaseAdminClient();
     const now = new Date().toISOString();
-    const [dailyResult, officialResult] = await Promise.all([
+    const [dailyResult, recentDailyResult, officialResult] = await Promise.all([
       supabase
         .from("contents")
         .select(CONTENT_COLUMNS)
@@ -126,6 +128,16 @@ export async function getHomeContent(): Promise<HomeContent> {
       supabase
         .from("contents")
         .select(CONTENT_COLUMNS)
+        .eq("category", "daily_news")
+        .eq("status", "published")
+        .eq("is_visible", true)
+        .not("title", "ilike", "%MUSE-QA-%")
+        .not("source_name", "ilike", "%測試資料%")
+        .order("created_at", { ascending: false })
+        .limit(10),
+      supabase
+        .from("contents")
+        .select(CONTENT_COLUMNS)
         .eq("category", "edb_official")
         .eq("status", "published")
         .eq("is_visible", true)
@@ -137,7 +149,18 @@ export async function getHomeContent(): Promise<HomeContent> {
     ]);
 
     let dailyNews: ContentCardItem[] = [];
+    let pastDailyNews: ContentCardItem[] = [];
     let dailyNewsUnavailable = false;
+
+    const allRecentDaily = recentDailyResult.error
+      ? []
+      : normalizeRows(recentDailyResult.data);
+
+    if (recentDailyResult.error) {
+      console.error("[content] Recent daily news query failed", {
+        code: recentDailyResult.error.code,
+      });
+    }
 
     if (dailyResult.error) {
       console.error("[content] Daily news query failed", {
@@ -148,26 +171,17 @@ export async function getHomeContent(): Promise<HomeContent> {
       dailyNews = normalizeRows(dailyResult.data);
 
       if (dailyNews.length === 0) {
-        const fallbackDailyResult = await supabase
-          .from("contents")
-          .select(CONTENT_COLUMNS)
-          .eq("category", "daily_news")
-          .eq("status", "published")
-          .eq("is_visible", true)
-          .not("title", "ilike", "%MUSE-QA-%")
-          .not("source_name", "ilike", "%測試資料%")
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        if (fallbackDailyResult.error) {
-          console.error("[content] Daily news fallback query failed", {
-            code: fallbackDailyResult.error.code,
-          });
+        if (recentDailyResult.error) {
           dailyNewsUnavailable = true;
         } else {
-          dailyNews = normalizeRows(fallbackDailyResult.data);
+          dailyNews = allRecentDaily.slice(0, 5);
         }
       }
+
+      const latestIds = new Set(dailyNews.map((item) => item.id));
+      pastDailyNews = allRecentDaily
+        .filter((item) => !latestIds.has(item.id))
+        .slice(0, 5);
     }
 
     let edbOfficial: ContentCardItem[] = [];
@@ -206,6 +220,7 @@ export async function getHomeContent(): Promise<HomeContent> {
 
     return {
       dailyNews,
+      pastDailyNews,
       edbOfficial,
       dailyNewsUnavailable,
       edbOfficialUnavailable,

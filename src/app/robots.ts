@@ -1,18 +1,26 @@
 import type { MetadataRoute } from "next";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
+const DEFAULT_SITE_URL = new URL("https://www.muse-planet.com");
+
 export default function robots(): MetadataRoute.Robots {
-  const canonicalSiteUrl = getCanonicalSiteUrl();
-  if (!canonicalSiteUrl) {
-    return { rules: { userAgent: "*", disallow: "/" } };
+  if (process.env.VERCEL_ENV === "preview") {
+    return {
+      rules: {
+        userAgent: "*",
+        disallow: "/",
+      },
+    };
   }
+
+  const siteUrl = getCanonicalSiteUrl() ?? DEFAULT_SITE_URL;
 
   return {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/admin", "/api/"],
+      disallow: ["/admin", "/admin/", "/api", "/api/", "/auth/"],
     },
-    sitemap: new URL("/sitemap.xml", canonicalSiteUrl).toString(),
+    sitemap: new URL("/sitemap.xml", siteUrl).toString(),
   };
 }

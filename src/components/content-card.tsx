@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowUpRight,
   BookOpenText,
   CalendarDays,
+  ChevronRight,
+  History,
   Newspaper,
   Sparkles,
   X,
@@ -93,6 +95,153 @@ function parseModalContent(rawText: string): ModalContentModel {
   };
 }
 
+export function ContentReadingModal({
+  item,
+  label,
+  onClose,
+  returnFocusRef,
+}: {
+  item: ContentCardItem;
+  label: string;
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}) {
+  const titleId = useId();
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const isOriginal = isOriginalTriviaItem(item);
+  const hasExternalSource =
+    item.sourceName.trim() !== ORIGINAL_SOURCE_NAME &&
+    !isInternalSiteUrl(item.sourceUrl);
+  const publishedDate = formatPublishedAt(item.createdAt);
+  const detailText = item.body?.trim() || item.summary;
+  const parsedContent = parseModalContent(detailText);
+
+  useEffect(() => {
+    const triggerElement = returnFocusRef?.current ?? null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+      triggerElement?.focus();
+    };
+  }, [onClose, returnFocusRef]);
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      className="content-modal-backdrop"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        className="content-modal-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div className="content-modal-header">
+          <div className="content-modal-badges">
+            <span className="content-card-label">
+              {isOriginal ? (
+                <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+              ) : (
+                <Newspaper size={13} strokeWidth={1.9} aria-hidden="true" />
+              )}
+              {label}
+            </span>
+            <time className="content-card-date" dateTime={item.createdAt}>
+              <CalendarDays size={13} strokeWidth={1.9} aria-hidden="true" />
+              {publishedDate}
+            </time>
+          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            className="content-modal-close"
+            onClick={onClose}
+            aria-label="關閉閱讀視窗"
+          >
+            <X size={18} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </div>
+
+        <h2 id={titleId} className="content-modal-title">
+          {item.title}
+        </h2>
+
+        <div className="content-modal-body">
+          {parsedContent.paragraphs.length > 0 && (
+            <div className="content-modal-paragraphs">
+              {parsedContent.paragraphs.map((paragraph, index) => (
+                <p key={`p-${index}`}>{paragraph}</p>
+              ))}
+            </div>
+          )}
+
+          {parsedContent.highlights.length > 0 && (
+            <div className="content-modal-section">
+              <p className="content-modal-section-heading">重點整理</p>
+              <ul className="content-modal-highlights">
+                {parsedContent.highlights.map((point, index) => (
+                  <li key={`h-${index}`}>{point}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {parsedContent.parentTip && (
+            <div className="content-modal-tip">
+              <p className="content-modal-tip-label">💡 沐智星球家長貼士</p>
+              <p className="content-modal-tip-text">{parsedContent.parentTip}</p>
+            </div>
+          )}
+        </div>
+
+        <div className="content-modal-footer">
+          {hasExternalSource ? (
+            <a
+              className="content-modal-source-link"
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              原始報導來源：{item.sourceName} ↗
+            </a>
+          ) : (
+            <p className="content-modal-source-note">
+              <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
+              <span>資料來源：{item.sourceName}</span>
+            </p>
+          )}
+          <button
+            type="button"
+            className="content-modal-dismiss"
+            onClick={onClose}
+          >
+            關閉視窗
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function ContentCard({
   item,
   label,
@@ -104,41 +253,11 @@ export function ContentCard({
 }) {
   const isOriginal = isOriginalTriviaItem(item);
   const useModal = inPageModal || isOriginal;
-  const hasExternalSource =
-    item.sourceName.trim() !== ORIGINAL_SOURCE_NAME &&
-    !isInternalSiteUrl(item.sourceUrl);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const titleId = useId();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const publishedDate = formatPublishedAt(item.createdAt);
   const buttonText = inPageModal ? "閱讀重點" : "閱讀全文";
-
-  const detailText = item.body?.trim() || item.summary;
-  const parsedContent = parseModalContent(detailText);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-
-    const triggerElement = triggerRef.current;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setModalOpen(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-      triggerElement?.focus();
-    };
-  }, [modalOpen]);
 
   return (
     <>
@@ -192,110 +311,87 @@ export function ContentCard({
         </div>
       </article>
 
-      {modalOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="content-modal-backdrop"
-            role="presentation"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                setModalOpen(false);
-              }
-            }}
-          >
-            <div
-              className="content-modal-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={titleId}
-            >
-              <div className="content-modal-header">
-                <div className="content-modal-badges">
-                  <span className="content-card-label">
-                    {isOriginal ? (
-                      <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
-                    ) : (
-                      <Newspaper size={13} strokeWidth={1.9} aria-hidden="true" />
-                    )}
-                    {label}
-                  </span>
-                  <time className="content-card-date" dateTime={item.createdAt}>
-                    <CalendarDays size={13} strokeWidth={1.9} aria-hidden="true" />
-                    {publishedDate}
+      {modalOpen && (
+        <ContentReadingModal
+          item={item}
+          label={label}
+          onClose={() => setModalOpen(false)}
+          returnFocusRef={triggerRef}
+        />
+      )}
+    </>
+  );
+}
+
+export function PastDailyNewsCard({ items }: { items: ContentCardItem[] }) {
+  const [selectedItem, setSelectedItem] = useState<ContentCardItem | null>(null);
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  return (
+    <>
+      <article className="content-card content-card--archive">
+        <div className="content-card-meta">
+          <span className="content-card-label">
+            <History size={13} strokeWidth={1.9} aria-hidden="true" />
+            往期快訊精選
+          </span>
+          <span className="content-card-date">
+            <CalendarDays size={13} strokeWidth={1.9} aria-hidden="true" />
+            近期回顧
+          </span>
+        </div>
+
+        <h3>往期快訊精選</h3>
+
+        {items.length > 0 ? (
+          <ul className="past-news-list" aria-label="往期快訊精選列表">
+            {items.map((item) => (
+              <li key={item.id} className="past-news-list-row">
+                <button
+                  type="button"
+                  className="past-news-item-button"
+                  aria-haspopup="dialog"
+                  onClick={(event) => {
+                    lastTriggerRef.current = event.currentTarget;
+                    setSelectedItem(item);
+                  }}
+                >
+                  <time className="past-news-item-date" dateTime={item.createdAt}>
+                    {formatShortDate(item.createdAt)}
                   </time>
-                </div>
-                <button
-                  ref={closeButtonRef}
-                  type="button"
-                  className="content-modal-close"
-                  onClick={() => setModalOpen(false)}
-                  aria-label="關閉閱讀視窗"
-                >
-                  <X size={18} strokeWidth={2} aria-hidden="true" />
+                  <span className="past-news-item-title">{item.title}</span>
+                  <ChevronRight
+                    size={15}
+                    strokeWidth={1.9}
+                    className="past-news-item-chevron"
+                    aria-hidden="true"
+                  />
                 </button>
-              </div>
-
-              <h2 id={titleId} className="content-modal-title">
-                {item.title}
-              </h2>
-
-              <div className="content-modal-body">
-                {parsedContent.paragraphs.length > 0 && (
-                  <div className="content-modal-paragraphs">
-                    {parsedContent.paragraphs.map((paragraph, index) => (
-                      <p key={`p-${index}`}>{paragraph}</p>
-                    ))}
-                  </div>
-                )}
-
-                {parsedContent.highlights.length > 0 && (
-                  <div className="content-modal-section">
-                    <p className="content-modal-section-heading">重點整理</p>
-                    <ul className="content-modal-highlights">
-                      {parsedContent.highlights.map((point, index) => (
-                        <li key={`h-${index}`}>{point}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {parsedContent.parentTip && (
-                  <div className="content-modal-tip">
-                    <p className="content-modal-tip-label">💡 沐智星球家長貼士</p>
-                    <p className="content-modal-tip-text">{parsedContent.parentTip}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="content-modal-footer">
-                {hasExternalSource ? (
-                  <a
-                    className="content-modal-source-link"
-                    href={item.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    原始報導來源：{item.sourceName} ↗
-                  </a>
-                ) : (
-                  <p className="content-modal-source-note">
-                    <Sparkles size={13} strokeWidth={1.9} aria-hidden="true" />
-                    <span>資料來源：{item.sourceName}</span>
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="content-modal-dismiss"
-                  onClick={() => setModalOpen(false)}
-                >
-                  關閉視窗
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="content-card-summary past-news-empty">
+            近期暫無更多往期快訊，系統將每日持續整理並收錄已核實的香港親子與教育重點。
+          </p>
         )}
+
+        <div className="content-card-footer">
+          <p className="content-card-source">
+            <BookOpenText size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span>點擊標題即可於同頁閱讀完整內容</span>
+          </p>
+        </div>
+      </article>
+
+      {selectedItem && (
+        <ContentReadingModal
+          item={selectedItem}
+          label="往期快訊"
+          onClose={() => setSelectedItem(null)}
+          returnFocusRef={lastTriggerRef}
+        />
+      )}
     </>
   );
 }
@@ -306,6 +402,16 @@ function formatPublishedAt(value: string): string {
   return new Intl.DateTimeFormat("zh-HK", {
     year: "numeric",
     month: "short",
+    day: "numeric",
+    timeZone: "Asia/Hong_Kong",
+  }).format(date);
+}
+
+function formatShortDate(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "近期";
+  return new Intl.DateTimeFormat("zh-HK", {
+    month: "numeric",
     day: "numeric",
     timeZone: "Asia/Hong_Kong",
   }).format(date);

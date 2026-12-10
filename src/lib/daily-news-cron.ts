@@ -1,6 +1,10 @@
 import "server-only";
 
 import { z } from "zod";
+import {
+  createSupabaseAdminClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
 
 export const ORIGINAL_SOURCE_NAME = "沐智星球編輯部";
 export const ORIGINAL_SOURCE_URL = "https://www.muse-planet.com/#today";
@@ -19,7 +23,9 @@ const GEMINI_RETRY_DELAY_MS = 1_000;
 const GEMINI_MAX_ATTEMPTS_PER_MODEL = 2;
 const GEMINI_TOTAL_BUDGET_MS = 40_000;
 export const RESEND_TIMEOUT_MS = 5_000;
-const MAX_RSS_CANDIDATES = 24;
+const MAX_RSS_CANDIDATES = 28;
+const DEDUP_HISTORY_DAYS = 14;
+const MAX_HISTORY_TITLES_IN_PROMPT = 70;
 
 export type RssCandidate = {
   index: number;
@@ -28,6 +34,11 @@ export type RssCandidate = {
   link: string;
   sourceName: string;
   pubDate: string;
+};
+
+export type RecentDailyNewsHistory = {
+  urls: Set<string>;
+  titles: string[];
 };
 
 export type GeneratedDailyItem = {
@@ -43,6 +54,8 @@ export type GenerationResult = {
   items: GeneratedDailyItem[];
   modelUsed: string;
   rssCandidateCount: number;
+  recentHistoryCount: number;
+  filteredDuplicateCount: number;
   editorialFocus: string | null;
 };
 
@@ -173,9 +186,189 @@ export function buildGoogleNewsRssUrl(query: string): string {
   return `https://news.google.com/rss/search?${params.toString()}`;
 }
 
+const GENERIC_TITLE_STOP_WORDS = [
+  "香港",
+  "本港",
+  "最新",
+  "今日",
+  "昨日",
+  "明日",
+  "今年",
+  "去年",
+  "報道",
+  "報導",
+  "消息",
+  "表示",
+  "指出",
+  "公布",
+  "宣布",
+  "呼籲",
+  "家長",
+  "親子冷知識",
+  "學習冷知識",
+  "冷知識",
+];
+
+export function normalizeUrlForDedup(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const trackingParams = [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "fbclid",
+      "gclid",
+      "oc",
+      "ref",
+    ];
+    for (const key of trackingParams) {
+      parsed.searchParams.delete(key);
+    }
+    parsed.hash = "";
+    const normalizedPath = parsed.pathname.replace(/\/+$/, "") || "/";
+    const query = parsed.searchParams.toString();
+    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}${normalizedPath}${query ? `?${query}` : ""}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+function normalizeTitleCore(title: string): string {
+  let text = title
+    .normalize("NFKC")
+    .toLocaleLowerCase("zh-HK")
+    .replace(/[\s\p{P}\p{S}]+/gu, " ")
+    .trim();
+
+  for (const word of GENERIC_TITLE_STOP_WORDS) {
+    text = text.replaceAll(word, " ");
+  }
+
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function extractTitleTokens(title: string): Set<string> {
+  const core = normalizeTitleCore(title);
+  const tokens = new Set<string>();
+
+  const alnumMatches = core.match(/[a-z0-9]{2,}/g) ?? [];
+  for (const token of alnumMatches) {
+    tokens.add(token);
+  }
+
+  const cjkRuns = core.match(/[\p{Script=Han}]+/gu) ?? [];
+  for (const run of cjkRuns) {
+    const chars = Array.from(run);
+    if (chars.length === 1) {
+      tokens.add(chars[0]);
+      continue;
+    }
+    for (let i = 0; i < chars.length - 1; i += 1) {
+      tokens.add(`${chars[i]}${chars[i + 1]}`);
+    }
+  }
+
+  return tokens;
+}
+
+export function computeTitleSimilarity(titleA: string, titleB: string): number {
+  const compactA = normalizeTitleCore(titleA).replace(/\s+/g, "");
+  const compactB = normalizeTitleCore(titleB).replace(/\s+/g, "");
+  if (!compactA || !compactB) return 0;
+
+  if (
+    compactA === compactB ||
+    (Math.min(compactA.length, compactB.length) >= 8 &&
+      (compactA.includes(compactB) || compactB.includes(compactA)))
+  ) {
+    return 1;
+  }
+
+  const tokensA = extractTitleTokens(titleA);
+  const tokensB = extractTitleTokens(titleB);
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+
+  let intersection = 0;
+  for (const token of tokensA) {
+    if (tokensB.has(token)) intersection += 1;
+  }
+
+  const minSize = Math.min(tokensA.size, tokensB.size);
+  const unionSize = tokensA.size + tokensB.size - intersection;
+  const overlap = minSize > 0 ? intersection / minSize : 0;
+  const jaccard = unionSize > 0 ? intersection / unionSize : 0;
+
+  if (intersection >= 4 && overlap >= 0.45) {
+    return overlap;
+  }
+
+  return jaccard;
+}
+
+export function isTitleHighlyOverlapping(titleA: string, titleB: string): boolean {
+  const score = computeTitleSimilarity(titleA, titleB);
+  return score >= 0.35;
+}
+
+export async function fetchRecentDailyNewsHistory(
+  days = DEDUP_HISTORY_DAYS,
+): Promise<RecentDailyNewsHistory> {
+  const urls = new Set<string>();
+  const titles: string[] = [];
+
+  if (!isSupabaseAdminConfigured()) {
+    return { urls, titles };
+  }
+
+  try {
+    const supabase = createSupabaseAdminClient();
+    const sinceIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabase
+      .from("contents")
+      .select("source_url, title")
+      .eq("category", "daily_news")
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (error) {
+      console.error("[daily-news-cron] Failed to fetch 14-day dedup history", {
+        code: error.code,
+      });
+      return { urls, titles };
+    }
+
+    const seenTitles = new Set<string>();
+    for (const row of data ?? []) {
+      if (typeof row.source_url === "string" && row.source_url.trim()) {
+        urls.add(row.source_url.trim());
+        urls.add(normalizeUrlForDedup(row.source_url));
+      }
+      if (typeof row.title === "string" && row.title.trim()) {
+        const cleanTitle = row.title.trim();
+        const key = cleanTitle.toLocaleLowerCase("zh-HK");
+        if (!seenTitles.has(key)) {
+          seenTitles.add(key);
+          titles.push(cleanTitle);
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[daily-news-cron] Exception fetching 14-day dedup history", {
+      message: error instanceof Error ? error.message : "unknown_error",
+    });
+  }
+
+  return { urls, titles };
+}
+
 export async function fetchHongKongNewsCandidates(
   editorialFocus: string | null,
-): Promise<RssCandidate[]> {
+  history?: RecentDailyNewsHistory,
+): Promise<{ candidates: RssCandidate[]; filteredDuplicateCount: number }> {
   const feeds: Array<{ topic: string; query: string }> = [
     {
       topic: "教育升學",
@@ -214,39 +407,91 @@ export async function fetchHongKongNewsCandidates(
       }
 
       const xml = await response.text();
-      return parseRssItems(xml, feed.topic).slice(0, 8);
+      return parseRssItems(xml, feed.topic).slice(0, 12);
     }),
   );
 
+  const historyUrls = history?.urls ?? new Set<string>();
+  const historyTitles = history?.titles ?? [];
   const seenLinks = new Set<string>();
-  const seenTitles = new Set<string>();
-  const merged: RssCandidate[] = [];
+  const seenTitles: string[] = [];
+  const freshItems: Omit<RssCandidate, "index">[] = [];
+  const softOverlapFallback: Array<{
+    item: Omit<RssCandidate, "index">;
+    maxScore: number;
+  }> = [];
+  let filteredDuplicateCount = 0;
 
   for (const result of results) {
     if (result.status !== "fulfilled") continue;
     for (const item of result.value) {
-      const normalizedTitle = item.title.toLocaleLowerCase("zh-HK");
-      if (seenLinks.has(item.link) || seenTitles.has(normalizedTitle)) {
+      const normalizedLink = normalizeUrlForDedup(item.link);
+
+      // Layer 2A: Hard filter exact/normalized URL duplicates (cross-feed or past 14 days).
+      if (
+        seenLinks.has(item.link) ||
+        seenLinks.has(normalizedLink) ||
+        historyUrls.has(item.link) ||
+        historyUrls.has(normalizedLink)
+      ) {
+        filteredDuplicateCount += 1;
         continue;
       }
+
+      // Deduplicate against already accepted RSS candidates in this batch.
+      if (seenTitles.some((existing) => isTitleHighlyOverlapping(item.title, existing))) {
+        filteredDuplicateCount += 1;
+        continue;
+      }
+
       seenLinks.add(item.link);
-      seenTitles.add(normalizedTitle);
-      merged.push({
-        ...item,
-        index: merged.length + 1,
-      });
-      if (merged.length >= MAX_RSS_CANDIDATES) break;
+      seenLinks.add(normalizedLink);
+
+      // Layer 2B: Filter items whose title heavily overlaps with past 14 days of daily_news.
+      let maxHistorySimilarity = 0;
+      for (const pastTitle of historyTitles) {
+        const score = computeTitleSimilarity(item.title, pastTitle);
+        if (score > maxHistorySimilarity) {
+          maxHistorySimilarity = score;
+        }
+      }
+
+      if (maxHistorySimilarity >= 0.35) {
+        filteredDuplicateCount += 1;
+        softOverlapFallback.push({ item, maxScore: maxHistorySimilarity });
+        continue;
+      }
+
+      seenTitles.push(item.title);
+      freshItems.push(item);
+      if (freshItems.length >= MAX_RSS_CANDIDATES) break;
     }
-    if (merged.length >= MAX_RSS_CANDIDATES) break;
+    if (freshItems.length >= MAX_RSS_CANDIDATES) break;
   }
+
+  // Only if fresh items drop below 4 (extremely quiet news day), backfill from URL-unique
+  // soft-filtered items ordered by lowest similarity so the job remains resilient.
+  const selected = [...freshItems];
+  if (selected.length < 4 && softOverlapFallback.length > 0) {
+    softOverlapFallback.sort((a, b) => a.maxScore - b.maxScore);
+    for (const entry of softOverlapFallback) {
+      if (selected.length >= 4) break;
+      selected.push(entry.item);
+    }
+  }
+
+  const merged: RssCandidate[] = selected.map((item, idx) => ({
+    ...item,
+    index: idx + 1,
+  }));
 
   if (merged.length < 4) {
     throw new Error(
-      `RSS 候選新聞不足（僅取得 ${merged.length} 則），無法產出 4 則真實新聞。`,
+      `RSS 候選新聞不足（僅取得 ${merged.length} 則，已過濾 ${filteredDuplicateCount} 則重複），無法產出 4 則真實新聞。`,
     );
   }
 
-  return merged;
+  return { candidates: merged, filteredDuplicateCount };
 }
 
 const geminiPayloadSchema = z.object({
@@ -353,6 +598,7 @@ function buildGeminiPrompt(
   candidates: RssCandidate[],
   editorialFocus: string | null,
   hktDate: string,
+  recentTitles: string[],
 ): string {
   const focusInstruction = editorialFocus
     ? `【本期編輯焦點】：請優先圍繞「${editorialFocus}」挑選最相關的香港新聞，並將原創冷知識扣連此主題。`
@@ -365,21 +611,34 @@ function buildGeminiPrompt(
     )
     .join("\n");
 
+  const dedupTitles = recentTitles.slice(0, MAX_HISTORY_TITLES_IN_PROMPT);
+  const recentHistoryBlock =
+    dedupTitles.length > 0
+      ? [
+          "",
+          "【過去 14 天已收錄之快訊標題（跨日防重複清單）】：",
+          "以下新聞事件或冷知識主題已於過去 14 天收錄。即使候選清單中出現不同媒體對**同一新聞事件、同一政策公布、同一比賽或同一活動**的轉載或後續報道，一律**不得重複挑選**；原創冷知識亦不得與以下既定冷知識撞題：",
+          ...dedupTitles.map((title) => `- ${title}`),
+        ].join("\n")
+      : "";
+
   return [
     `你是「沐智星球親子平台 (Muse Planet)」的資深香港親子教育編輯。今天是香港時間 ${hktDate}。`,
     focusInstruction,
     "",
     "請根據以下香港 Google News RSS 候選清單，完成兩項任務並嚴格輸出純 JSON（不可加任何額外說明文字）：",
-    "1. **嚴選 4 則真實新聞**（news 陣列，剛好 4 則，不可重複 `candidate_index`）：",
+    "1. **嚴選 4 則真實新聞**（news 陣列，剛好 4 則，不可重複 `candidate_index`，且 4 則之間亦不可屬於同一事件）：",
     "   - 必須從下方候選清單中挑選對香港家長具參考價值的真實新聞（排除八卦、暴力、廣告、重複報導）。",
+    "   - 必須嚴格避開「過去 14 天已收錄之快訊標題」涵蓋的相同新聞事件（即使來自不同媒體）。",
     "   - `candidate_index` 必須對應清單編號；`title` 用清晰自然的香港繁體中文呈現重點。",
     "   - `summary` 必須是 **70 至 92 個繁體中文字元**（嚴格介於 60–100 字元內，純文字無換行），客觀摘要事實，絕不可捏造原文未提及的數據或機構。",
     "2. **撰寫 1 則原創親子／教育冷知識**（trivia 物件）：",
-    "   - `title` 必須包含「冷知識」字眼（例如「親子冷知識：…」或「學習冷知識：…」），溫和有趣、貼近香港家長與孩子日常。",
+    "   - `title` 必須包含「冷知識」字眼（例如「親子冷知識：…」或「學習冷知識：…」），溫和有趣、貼近香港家長與孩子日常，且不可與過去 14 天的冷知識撞題。",
     "   - `summary` 必須是 **70 至 92 個繁體中文字元**（嚴格介於 60–100 字元內，純文字無換行），分享具普遍教育／生活常識基礎的小知識；**嚴禁捏造具體百分比數據、虛構大學或研究機構名稱**。",
     "",
     "輸出 JSON 格式如下：",
     '{ "news": [{ "candidate_index": 1, "title": "...", "summary": "...", "source_name": "..." }], "trivia": { "title": "親子冷知識：...", "summary": "..." } }',
+    recentHistoryBlock,
     "",
     "候選新聞清單：",
     candidateLines,
@@ -613,8 +872,23 @@ export async function generateDailyNewsItems(
   hktDate: string,
 ): Promise<GenerationResult> {
   const editorialFocus = process.env.EDITORIAL_FOCUS?.trim() || null;
-  const candidates = await fetchHongKongNewsCandidates(editorialFocus);
-  const prompt = buildGeminiPrompt(candidates, editorialFocus, hktDate);
+
+  // Layer 1: Query past 14 days of daily_news (source_url + title) from Supabase before calling Gemini.
+  const recentHistory = await fetchRecentDailyNewsHistory(DEDUP_HISTORY_DAYS);
+
+  // Layer 2: Programmatically filter RSS candidates with duplicate URLs or heavily overlapping titles.
+  const { candidates, filteredDuplicateCount } = await fetchHongKongNewsCandidates(
+    editorialFocus,
+    recentHistory,
+  );
+
+  // Layer 3: Inject past 14-day titles into the Gemini prompt to prevent cross-outlet event repeats.
+  const prompt = buildGeminiPrompt(
+    candidates,
+    editorialFocus,
+    hktDate,
+    recentHistory.titles,
+  );
 
   const { data: items, modelUsed } = await runGeminiJsonWithValidation({
     prompt,
@@ -626,6 +900,8 @@ export async function generateDailyNewsItems(
     items,
     modelUsed,
     rssCandidateCount: candidates.length,
+    recentHistoryCount: recentHistory.titles.length,
+    filteredDuplicateCount,
     editorialFocus,
   };
 }
