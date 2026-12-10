@@ -10,6 +10,7 @@ import {
   School,
   ShieldCheck,
 } from "lucide-react";
+import { SchoolAnalyticsDashboard } from "@/components/school-analytics-dashboard";
 import { SchoolCard } from "@/components/school-card";
 import { SchoolSearchControls } from "@/components/school-search-controls";
 import { SiteFooter } from "@/components/site-footer";
@@ -20,7 +21,11 @@ import {
   SCHOOL_FINANCE_TYPES,
   type SchoolStageKey,
 } from "@/lib/school-constants";
-import { getSchoolDirectoryStats, searchSchools } from "@/lib/schools";
+import {
+  getSchoolAnalytics,
+  normalizeSchoolNetParam,
+  searchSchools,
+} from "@/lib/schools";
 
 export const dynamic = "force-dynamic";
 
@@ -29,12 +34,12 @@ export const metadata: Metadata = {
     absolute: "全港學校搜尋大廳｜幼稚園、小學、中學、特殊及國際學校｜沐智星球",
   },
   description:
-    "收錄全港 18 區超過 3,400 間幼稚園、小學、中學、特殊學校及國際學校官方檔案，支援中英文校名、地址、分區與資助類型即時篩選，附互動地圖與聯絡資訊。",
+    "收錄全港 18 區超過 2,300 間幼稚園、小學、中學、特殊學校及國際學校官方檔案，支援中英文校名、小一校網、地址、分區與資助類型即時篩選，附互動數據分析與地圖導航。",
   alternates: { canonical: "/schools" },
   openGraph: {
     title: "全港學校搜尋大廳｜沐智星球親子平台",
     description:
-      "一鍵搜尋全港 18 區幼稚園、小學、中學、特殊學校及國際學校，查看互動地圖、分區校網與聯絡資料。",
+      "一鍵搜尋全港 18 區幼稚園、小學、中學、特殊學校及國際學校，查看互動數據分析、小一校網、地圖與聯絡資料。",
     url: "/schools",
   },
 };
@@ -44,6 +49,8 @@ type SearchParamsRecord = {
   category?: string | string[];
   district?: string | string[];
   finance?: string | string[];
+  schoolNet?: string | string[];
+  net?: string | string[];
   page?: string | string[];
 };
 
@@ -57,6 +64,7 @@ function buildPageHref(params: {
   category: SchoolStageKey;
   district: string;
   finance: string;
+  schoolNet: string;
   page: number;
 }): string {
   const qs = new URLSearchParams();
@@ -64,6 +72,7 @@ function buildPageHref(params: {
   if (params.category !== "all") qs.set("category", params.category);
   if (params.district) qs.set("district", params.district);
   if (params.finance) qs.set("finance", params.finance);
+  if (params.schoolNet) qs.set("schoolNet", params.schoolNet);
   if (params.page > 1) qs.set("page", String(params.page));
   const query = qs.toString();
   return query ? `/schools?${query}` : "/schools";
@@ -110,20 +119,24 @@ export default async function SchoolsDirectoryPage({
   const district = ALL_HK_DISTRICTS.includes(rawDistrict) ? rawDistrict : "";
   const rawFinance = firstParam(resolved.finance).trim();
   const finance = SCHOOL_FINANCE_TYPES.includes(rawFinance) ? rawFinance : "";
+  const schoolNet = normalizeSchoolNetParam(
+    firstParam(resolved.schoolNet) || firstParam(resolved.net),
+  );
   const parsedPage = Number.parseInt(firstParam(resolved.page), 10);
   const requestedPage =
     Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
 
-  const [result, stats] = await Promise.all([
+  const [result, analytics] = await Promise.all([
     searchSchools({
       q,
       category,
       district,
       financeType: finance,
+      schoolNet,
       page: requestedPage,
       pageSize: 24,
     }),
-    getSchoolDirectoryStats(),
+    getSchoolAnalytics(),
   ]);
 
   const currentPage =
@@ -131,6 +144,22 @@ export default async function SchoolsDirectoryPage({
       ? Math.min(result.page, result.totalPages)
       : result.page;
   const visiblePages = getVisiblePages(currentPage, result.totalPages);
+
+  const hasActiveFilters = Boolean(
+    q || category !== "all" || district || finance || schoolNet,
+  );
+  const showAnalyticsDashboard =
+    !hasActiveFilters && currentPage === 1 && !analytics.unavailable;
+
+  const stats = {
+    total: analytics.total,
+    kindergarten: analytics.kindergarten,
+    primary: analytics.primary,
+    secondary: analytics.secondary,
+    special: analytics.special,
+    international: analytics.international,
+    unavailable: analytics.unavailable,
+  };
 
   return (
     <div className="site-frame">
@@ -152,7 +181,7 @@ export default async function SchoolsDirectoryPage({
               全港學校搜尋大廳
             </h1>
             <p className="schools-hero-description">
-              一站式查閱全港 18 區幼稚園、小學、中學、特殊學校與國際學校檔案，清楚呈現資助類型、分區位置、互動地圖與聯絡方式，助家長從容規劃升學路線。
+              一站式查閱全港 18 區幼稚園、小學、中學、特殊學校與國際學校檔案，支援小一校網、分區與資助類型即時篩選，助家長從容規劃升學路線。
             </p>
           </div>
 
@@ -163,11 +192,11 @@ export default async function SchoolsDirectoryPage({
               </span>
               <div>
                 <strong>
-                  {stats.total > 0
-                    ? `${stats.total.toLocaleString("zh-HK")} 間`
+                  {analytics.total > 0
+                    ? `${analytics.total.toLocaleString("zh-HK")} 間`
                     : "全港學校"}
                 </strong>
-                <span>已收錄註冊學校</span>
+                <span>合併班制後實數</span>
               </div>
             </div>
             <div className="schools-highlight-pill">
@@ -178,8 +207,12 @@ export default async function SchoolsDirectoryPage({
                 <MapPinned size={17} strokeWidth={1.9} />
               </span>
               <div>
-                <strong>全港 18 區</strong>
-                <span>互動地圖與一鍵導航</span>
+                <strong>
+                  {analytics.availableSchoolNets.length > 0
+                    ? `${analytics.availableSchoolNets.length} 個校網`
+                    : "全港 18 區"}
+                </strong>
+                <span>全港 18 區與小一校網</span>
               </div>
             </div>
             <div className="schools-highlight-pill">
@@ -191,7 +224,7 @@ export default async function SchoolsDirectoryPage({
               </span>
               <div>
                 <strong>官方資料整理</strong>
-                <span>過濾缺漏，清晰易讀</span>
+                <span>互動地圖與聯絡檔案</span>
               </div>
             </div>
           </div>
@@ -204,6 +237,8 @@ export default async function SchoolsDirectoryPage({
             initialCategory={category}
             initialDistrict={district}
             initialFinance={finance}
+            initialSchoolNet={schoolNet}
+            availableSchoolNets={analytics.availableSchoolNets}
             totalCount={result.totalCount}
             page={currentPage}
             totalPages={result.totalPages}
@@ -211,8 +246,15 @@ export default async function SchoolsDirectoryPage({
           />
         </div>
 
+        {showAnalyticsDashboard ? (
+          <div className="page-shell">
+            <SchoolAnalyticsDashboard analytics={analytics} />
+          </div>
+        ) : null}
+
         <section
           className="page-shell schools-results-section"
+          id="schools-results"
           aria-label="學校搜尋結果清單"
         >
           {result.unavailable ? (
@@ -230,7 +272,7 @@ export default async function SchoolsDirectoryPage({
               </span>
               <h2>找不到完全符合條件的學校</h2>
               <p>
-                建議縮短搜尋關鍵字、嘗試輸入中文或英文校名部分字詞，或放寬分區與資助類型篩選。
+                建議縮短搜尋關鍵字、輸入校網編號（如 41、34、91），或放寬分區與資助類型篩選。
               </p>
               <Link href="/schools" className="button-primary">
                 <RotateCcw size={15} strokeWidth={2} aria-hidden="true" />
@@ -257,6 +299,7 @@ export default async function SchoolsDirectoryPage({
                         category,
                         district,
                         finance,
+                        schoolNet,
                         page: currentPage - 1,
                       })}
                       className="schools-page-nav"
@@ -301,6 +344,7 @@ export default async function SchoolsDirectoryPage({
                             category,
                             district,
                             finance,
+                            schoolNet,
                             page: entry,
                           })}
                           className="schools-page-btn"
@@ -318,6 +362,7 @@ export default async function SchoolsDirectoryPage({
                         category,
                         district,
                         finance,
+                        schoolNet,
                         page: currentPage + 1,
                       })}
                       className="schools-page-nav"

@@ -19,6 +19,39 @@ export type SchoolCoordinates = {
   lng: number;
 };
 
+export type SchoolProfileData = {
+  source?: "PSP" | "SSP" | "KGP" | string;
+  source_year?: string;
+  source_url?: string;
+  founded_year?: string;
+  sponsoring_body?: string;
+  motto?: string;
+  principal_name?: string;
+  supervisor_name?: string;
+  tuition_fee?: string;
+  moi?: string;
+  area?: string;
+  class_structure?: string;
+  total_classes?: string;
+  teacher_count?: string;
+  teacher_ratio?: string;
+  classrooms?: string;
+  capacity?: string;
+  facilities?: string[];
+  special_rooms?: string;
+  linked_schools?: {
+    through_train?: string[];
+    direct?: string[];
+    nominated?: string[];
+  };
+  kg_type?: string;
+  join_kg_scheme?: string;
+  curriculum_type?: string;
+  summary?: string;
+  curriculum_plan?: string;
+  qr_report_url?: string;
+};
+
 export type SchoolRecord = {
   id: string;
   schoolId: string;
@@ -40,6 +73,7 @@ export type SchoolRecord = {
   religion: string | null;
   gender: string | null;
   session: string | null;
+  sessions: string[];
   principalName: string | null;
   moi: string | null;
   banding: string | null;
@@ -49,7 +83,52 @@ export type SchoolRecord = {
   progressionPrimary: string[];
   progressionSecondary: string[];
   progressionUni: string[];
+  profileData: SchoolProfileData | null;
+  profileUpdatedAt: string | null;
   lastUpdated: string | null;
+};
+
+export type SchoolNetOption = {
+  net: string;
+  count: number;
+  areaLabel: string;
+};
+
+export type DistrictStatItem = {
+  district: string;
+  count: number;
+};
+
+export type RegionDistrictStats = {
+  region: string;
+  tone: "apricot" | "sage" | "ocean";
+  total: number;
+  districts: DistrictStatItem[];
+};
+
+export type FinanceBreakdownItem = {
+  key: string;
+  label: string;
+  filterValue: string;
+  count: number;
+  percentage: number;
+  tone: SchoolBadgeTone;
+};
+
+export type SchoolAnalyticsData = {
+  total: number;
+  kindergarten: number;
+  primary: number;
+  secondary: number;
+  special: number;
+  international: number;
+  internationalAndSpecial: number;
+  maxDistrictCount: number;
+  districtsByRegion: RegionDistrictStats[];
+  availableSchoolNets: SchoolNetOption[];
+  popularSchoolNets: SchoolNetOption[];
+  financeBreakdown: FinanceBreakdownItem[];
+  unavailable: boolean;
 };
 
 export type SchoolStageOption = {
@@ -70,20 +149,24 @@ export const SCHOOL_STAGE_OPTIONS: ReadonlyArray<SchoolStageOption> = [
 
 export type DistrictGroup = {
   region: string;
+  tone: "apricot" | "sage" | "ocean";
   districts: ReadonlyArray<string>;
 };
 
 export const HK_DISTRICT_GROUPS: ReadonlyArray<DistrictGroup> = [
   {
     region: "香港島",
+    tone: "apricot",
     districts: ["中西區", "灣仔區", "東區", "南區"],
   },
   {
     region: "九龍",
+    tone: "sage",
     districts: ["油尖旺區", "深水埗區", "九龍城區", "黃大仙區", "觀塘區"],
   },
   {
     region: "新界及離島",
+    tone: "ocean",
     districts: [
       "葵青區",
       "荃灣區",
@@ -111,6 +194,60 @@ export const SCHOOL_FINANCE_TYPES: ReadonlyArray<string> = [
   "私立獨立學校計劃",
   "按位津貼",
 ];
+
+export const SCHOOL_NET_AREA_LABELS: Record<string, string> = {
+  "11": "中環・上環・西環・山頂",
+  "12": "灣仔・銅鑼灣・跑馬地",
+  "14": "北角・鰂魚涌・太古",
+  "16": "筲箕灣・柴灣・杏花邨",
+  "18": "香港仔・鴨脷洲・薄扶林",
+  "31": "尖沙咀・油麻地・佐敦",
+  "32": "旺角・大角咀",
+  "34": "何文田・土瓜灣・啟德",
+  "35": "紅磡・黃埔",
+  "40": "深水埗・長沙灣・美孚",
+  "41": "九龍塘・九龍城・筆架山",
+  "43": "黃大仙・樂富・新蒲崗",
+  "45": "慈雲山・鑽石山・彩虹",
+  "46": "九龍灣・牛頭角・啟業",
+  "48": "觀塘・藍田・油塘",
+  "62": "荃灣・深井",
+  "64": "葵涌（石蔭・石籬）",
+  "65": "葵芳・荔景・大窩口",
+  "66": "青衣",
+  "70": "屯門西",
+  "71": "屯門東",
+  "72": "天水圍・洪水橋・元朗西",
+  "73": "元朗西・朗屏",
+  "74": "元朗東・錦田・八鄉",
+  "80": "上水",
+  "81": "粉嶺",
+  "83": "沙頭角・打鼓嶺",
+  "84": "大埔",
+  "88": "大圍",
+  "89": "馬鞍山",
+  "91": "沙田・火炭・第一城",
+  "95": "將軍澳・西貢",
+  "96": "南丫島",
+  "97": "長洲",
+  "98": "東涌・大嶼山",
+  "99": "坪洲・愉景灣",
+};
+
+export const POPULAR_SCHOOL_NET_CODES: ReadonlyArray<string> = [
+  "11",
+  "12",
+  "34",
+  "41",
+  "91",
+  "14",
+  "31",
+  "95",
+];
+
+export function getSchoolNetAreaLabel(net: string): string {
+  return SCHOOL_NET_AREA_LABELS[net.trim()] ?? "香港小一校網";
+}
 
 const STAGE_ALIAS_MAP: Record<string, SchoolStageKey> = {
   all: "all",

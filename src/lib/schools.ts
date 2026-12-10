@@ -1,5 +1,6 @@
 import "server-only";
 
+import { unstable_cache } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import {
   createSupabaseAdminClient,
@@ -7,9 +8,17 @@ import {
 } from "@/lib/supabase/admin";
 import {
   ALL_HK_DISTRICTS,
+  getSchoolNetAreaLabel,
+  HK_DISTRICT_GROUPS,
   normalizeStageParam,
+  POPULAR_SCHOOL_NET_CODES,
   SCHOOL_FINANCE_TYPES,
+  type FinanceBreakdownItem,
+  type RegionDistrictStats,
+  type SchoolAnalyticsData,
   type SchoolCoordinates,
+  type SchoolNetOption,
+  type SchoolProfileData,
   type SchoolRecord,
   type SchoolStageKey,
 } from "@/lib/school-constants";
@@ -21,6 +30,7 @@ export type SchoolSearchParams = {
   category?: string;
   district?: string;
   financeType?: string;
+  schoolNet?: string;
   page?: number;
   pageSize?: number;
 };
@@ -46,6 +56,13 @@ export type SchoolDirectoryStats = {
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SESSION_ORDER: Record<string, number> = {
+  上午: 1,
+  下午: 2,
+  全日: 3,
+  夜校: 4,
+};
 
 const INVALID_PLACEHOLDERS = new Set([
   "",
@@ -196,6 +213,112 @@ function cleanListField(value: unknown): string[] {
   return [];
 }
 
+function cleanProfileData(value: unknown): SchoolProfileData | null {
+  const obj = asRecord(value);
+  if (!obj) return null;
+
+  const linkedRaw = asRecord(obj.linked_schools);
+  const throughTrain = cleanListField(linkedRaw?.through_train);
+  const direct = cleanListField(linkedRaw?.direct);
+  const nominated = cleanListField(linkedRaw?.nominated);
+
+  const profile: SchoolProfileData = {
+    source: cleanText(obj.source) ?? undefined,
+    source_year: cleanText(obj.source_year) ?? undefined,
+    source_url: cleanWebsite(obj.source_url) ?? undefined,
+    founded_year: cleanText(obj.founded_year, { hideNotApplicable: true }) ?? undefined,
+    sponsoring_body:
+      cleanText(obj.sponsoring_body, { hideNotApplicable: true }) ?? undefined,
+    motto: cleanText(obj.motto, { hideNotApplicable: true }) ?? undefined,
+    principal_name:
+      cleanText(obj.principal_name, { hideNotApplicable: true }) ?? undefined,
+    supervisor_name:
+      cleanText(obj.supervisor_name, { hideNotApplicable: true }) ?? undefined,
+    tuition_fee:
+      cleanText(obj.tuition_fee, { hideNotApplicable: true }) ?? undefined,
+    moi: cleanText(obj.moi, { hideNotApplicable: true }) ?? undefined,
+    area: cleanText(obj.area, { hideNotApplicable: true }) ?? undefined,
+    class_structure:
+      cleanText(obj.class_structure, { hideNotApplicable: true }) ?? undefined,
+    total_classes:
+      cleanText(obj.total_classes, { hideNotApplicable: true }) ?? undefined,
+    teacher_count:
+      cleanText(obj.teacher_count, { hideNotApplicable: true }) ?? undefined,
+    teacher_ratio:
+      cleanText(obj.teacher_ratio, { hideNotApplicable: true }) ?? undefined,
+    classrooms:
+      cleanText(obj.classrooms, { hideNotApplicable: true }) ?? undefined,
+    capacity: cleanText(obj.capacity, { hideNotApplicable: true }) ?? undefined,
+    facilities: cleanListField(obj.facilities),
+    special_rooms:
+      cleanText(obj.special_rooms, { hideNotApplicable: true }) ?? undefined,
+    linked_schools:
+      throughTrain.length || direct.length || nominated.length
+        ? {
+            through_train: throughTrain.length ? throughTrain : undefined,
+            direct: direct.length ? direct : undefined,
+            nominated: nominated.length ? nominated : undefined,
+          }
+        : undefined,
+    kg_type: cleanText(obj.kg_type, { hideNotApplicable: true }) ?? undefined,
+    join_kg_scheme:
+      cleanText(obj.join_kg_scheme, { hideNotApplicable: true }) ?? undefined,
+    curriculum_type:
+      cleanText(obj.curriculum_type, { hideNotApplicable: true }) ?? undefined,
+    summary: cleanText(obj.summary, { hideNotApplicable: true }) ?? undefined,
+    curriculum_plan:
+      cleanText(obj.curriculum_plan, { hideNotApplicable: true }) ?? undefined,
+    qr_report_url: cleanWebsite(obj.qr_report_url) ?? undefined,
+  };
+
+  const hasContent = Object.entries(profile).some(([key, val]) => {
+    if (key === "source" || key === "source_year" || key === "source_url") {
+      return false;
+    }
+    if (Array.isArray(val)) return val.length > 0;
+    return Boolean(val);
+  });
+
+  return hasContent ? profile : null;
+}
+
+function isKindergartenCategory(category: string | null): boolean {
+  return category === "幼稚園" || category === "幼稚園暨幼兒中心";
+}
+
+function normalizeMergePart(value: string | null): string {
+  if (!value) return "";
+  return value
+    .replace(/（/g, "(")
+    .replace(/）/g, ")")
+    .replace(/\s+/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function getDedupeKey(
+  schoolId: string,
+  category: string | null,
+  nameZh: string,
+  addressZh: string | null,
+): string {
+  // Rule: merge kindergartens sharing the same name and address; keep primary & secondary independent.
+  if (isKindergartenCategory(category)) {
+    const nameKey = normalizeMergePart(nameZh);
+    const addrKey = normalizeMergePart(addressZh);
+    if (nameKey && addrKey) {
+      return `kg::${nameKey}::${addrKey}`;
+    }
+  }
+  return `id::${schoolId}`;
+}
+
+function sortSessions(sessions: string[]): string[] {
+  return Array.from(new Set(sessions)).sort(
+    (a, b) => (SESSION_ORDER[a] ?? 99) - (SESSION_ORDER[b] ?? 99),
+  );
+}
+
 function deriveStage(
   category: string | null,
   fullCategory: string | null,
@@ -212,7 +335,8 @@ function deriveStage(
   if (category?.includes("幼稚園")) {
     return {
       stageKey: "kindergarten",
-      stageLabel: category === "幼稚園暨幼兒中心" ? "幼稚園暨幼兒中心" : "幼稚園",
+      stageLabel:
+        category === "幼稚園暨幼兒中心" ? "幼稚園暨幼兒中心" : "幼稚園",
     };
   }
   if (category === "小學" || combined.includes("小學")) {
@@ -240,7 +364,13 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
   const category = cleanText(row.category);
   const fullCategory = cleanText(metadata?.full_category);
   const financeType = cleanText(row.finance_type);
-  const { stageKey, stageLabel } = deriveStage(category, fullCategory, financeType);
+  const { stageKey, stageLabel } = deriveStage(
+    category,
+    fullCategory,
+    financeType,
+  );
+  const session = cleanText(metadata?.session, { hideNotApplicable: true });
+  const profileData = cleanProfileData(row.profile_data);
 
   return {
     id: schoolId,
@@ -264,23 +394,36 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
     website: cleanWebsite(row.website),
     religion: cleanReligion(row.religion),
     gender: cleanText(row.gender, { hideNotApplicable: true }),
-    session: cleanText(metadata?.session, { hideNotApplicable: true }),
-    principalName: cleanText(row.principal_name ?? metadata?.principal_name, {
-      hideNotApplicable: true,
-    }),
-    moi: cleanText(row.moi ?? metadata?.moi, { hideNotApplicable: true }),
+    session,
+    sessions: session ? [session] : [],
+    principalName:
+      cleanText(row.principal_name ?? metadata?.principal_name, {
+        hideNotApplicable: true,
+      }) ??
+      profileData?.principal_name ??
+      null,
+    moi:
+      cleanText(row.moi ?? metadata?.moi, { hideNotApplicable: true }) ??
+      profileData?.moi ??
+      null,
     banding: cleanText(row.banding ?? metadata?.banding, {
       hideNotApplicable: true,
     }),
-    admissionStatus: cleanText(row.admission_status ?? metadata?.admission_status, {
-      hideNotApplicable: true,
-    }),
+    admissionStatus: cleanText(
+      row.admission_status ?? metadata?.admission_status,
+      {
+        hideNotApplicable: true,
+      },
+    ),
     appEndDate: cleanText(row.app_end_date ?? metadata?.app_end_date, {
       hideNotApplicable: true,
     }),
-    tuitionFee: cleanText(row.tuition_fee ?? metadata?.tuition_fee, {
-      hideNotApplicable: true,
-    }),
+    tuitionFee:
+      cleanText(row.tuition_fee ?? metadata?.tuition_fee, {
+        hideNotApplicable: true,
+      }) ??
+      profileData?.tuition_fee ??
+      null,
     progressionPrimary: cleanListField(
       row.progression_primary ?? metadata?.progression_primary,
     ),
@@ -290,8 +433,59 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
     progressionUni: cleanListField(
       row.progression_uni ?? metadata?.progression_uni,
     ),
+    profileData,
+    profileUpdatedAt: cleanText(row.profile_updated_at),
     lastUpdated: cleanText(row.last_updated),
   };
+}
+
+function mergeSchoolRecords(records: SchoolRecord[]): SchoolRecord[] {
+  const map = new Map<string, SchoolRecord>();
+
+  for (const record of records) {
+    const key = getDedupeKey(
+      record.schoolId,
+      record.category,
+      record.nameZh,
+      record.addressZh,
+    );
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        ...record,
+        sessions: sortSessions(record.sessions),
+      });
+      continue;
+    }
+
+    const mergedSessions = sortSessions([
+      ...existing.sessions,
+      ...record.sessions,
+    ]);
+    const preferIncomingAsCanonical =
+      existing.session !== "全日" && record.session === "全日";
+    const primary = preferIncomingAsCanonical ? record : existing;
+    const secondary = preferIncomingAsCanonical ? existing : record;
+
+    map.set(key, {
+      ...primary,
+      nameEn: primary.nameEn ?? secondary.nameEn,
+      phone: primary.phone ?? secondary.phone,
+      website: primary.website ?? secondary.website,
+      coordinates: primary.coordinates ?? secondary.coordinates,
+      religion: primary.religion ?? secondary.religion,
+      gender: primary.gender ?? secondary.gender,
+      principalName: primary.principalName ?? secondary.principalName,
+      tuitionFee: primary.tuitionFee ?? secondary.tuitionFee,
+      appEndDate: primary.appEndDate ?? secondary.appEndDate,
+      profileData: primary.profileData ?? secondary.profileData,
+      profileUpdatedAt: primary.profileUpdatedAt ?? secondary.profileUpdatedAt,
+      sessions: mergedSessions,
+      session: mergedSessions.length > 0 ? mergedSessions.join("／") : null,
+    });
+  }
+
+  return Array.from(map.values());
 }
 
 function getSchoolsSupabaseClient() {
@@ -325,6 +519,15 @@ function sanitizePostgrestKeyword(raw: string): string {
     .slice(0, 80);
 }
 
+export function normalizeSchoolNetParam(raw?: string | null): string {
+  if (!raw) return "";
+  const cleaned = raw.replace(/校網|網/g, "").trim();
+  if (/^\d{2,3}$/.test(cleaned)) {
+    return cleaned;
+  }
+  return "";
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function applyStageFilter(query: any, stage: SchoolStageKey) {
   switch (stage) {
@@ -346,6 +549,34 @@ function applyStageFilter(query: any, stage: SchoolStageKey) {
     default:
       return query;
   }
+}
+
+async function fetchAllPaginatedRows(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  buildQuery: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: { code?: string; message?: string } | null }>,
+  chunkSize = 1000,
+  maxRows = 5000,
+): Promise<{ rows: unknown[]; failed: boolean }> {
+  const allRows: unknown[] = [];
+
+  for (let offset = 0; offset < maxRows; offset += chunkSize) {
+    const { data, error } = await buildQuery(offset, offset + chunkSize - 1);
+    if (error) {
+      console.error("[schools] Paginated fetch failed", {
+        code: error.code,
+        message: error.message,
+        offset,
+      });
+      return { rows: [], failed: true };
+    }
+    const batch = data ?? [];
+    allRows.push(...batch);
+    if (batch.length < chunkSize) {
+      break;
+    }
+  }
+
+  return { rows: allRows, failed: false };
 }
 
 export async function searchSchools(
@@ -379,57 +610,136 @@ export async function searchSchools(
       SCHOOL_FINANCE_TYPES.includes(params.financeType.trim())
         ? params.financeType.trim()
         : null;
+    const schoolNet = normalizeSchoolNetParam(params.schoolNet);
     const keyword = params.q ? sanitizePostgrestKeyword(params.q) : "";
+    const keywordNet = normalizeSchoolNetParam(keyword);
 
-    let query = supabase
-      .from("schools")
-      .select("*", { count: "exact" })
-      .eq("is_active", true)
-      .neq("edb_reg_no", "0");
+    const buildFilteredQuery = (from: number, to: number) => {
+      let query = supabase
+        .from("schools")
+        .select("*")
+        .eq("is_active", true)
+        .neq("edb_reg_no", "0");
 
-    query = applyStageFilter(query, stage);
+      query = applyStageFilter(query, stage);
 
-    if (district) {
-      query = query.eq("district", district);
+      if (district) {
+        query = query.eq("district", district);
+      }
+
+      if (financeType) {
+        query = query.eq("finance_type", financeType);
+      }
+
+      if (schoolNet) {
+        query = query.eq("school_net", schoolNet);
+      }
+
+      if (keyword) {
+        const pattern = `%${keyword}%`;
+        const clauses = [
+          `name_zh.ilike.${pattern}`,
+          `name_en.ilike.${pattern}`,
+          `address_zh.ilike.${pattern}`,
+          `address_en.ilike.${pattern}`,
+          `edb_reg_no.ilike.${pattern}`,
+          `school_net.ilike.${pattern}`,
+        ];
+        if (keywordNet && keywordNet !== keyword) {
+          clauses.push(`school_net.eq.${keywordNet}`);
+        }
+        query = query.or(clauses.join(","));
+      }
+
+      return query
+        .order("name_zh", { ascending: true, nullsFirst: false })
+        .order("school_id", { ascending: true })
+        .range(from, to);
+    };
+
+    // Primary/secondary/special/international rows are never merged, so we can query exact page when not touching kindergartens.
+    const mayIncludeKindergartens =
+      (stage === "all" || stage === "kindergarten") && !schoolNet;
+
+    if (!mayIncludeKindergartens) {
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+
+      let countQuery = supabase
+        .from("schools")
+        .select("*", { count: "exact" })
+        .eq("is_active", true)
+        .neq("edb_reg_no", "0");
+
+      countQuery = applyStageFilter(countQuery, stage);
+      if (district) countQuery = countQuery.eq("district", district);
+      if (financeType) countQuery = countQuery.eq("finance_type", financeType);
+      if (schoolNet) countQuery = countQuery.eq("school_net", schoolNet);
+      if (keyword) {
+        const pattern = `%${keyword}%`;
+        const clauses = [
+          `name_zh.ilike.${pattern}`,
+          `name_en.ilike.${pattern}`,
+          `address_zh.ilike.${pattern}`,
+          `address_en.ilike.${pattern}`,
+          `edb_reg_no.ilike.${pattern}`,
+          `school_net.ilike.${pattern}`,
+        ];
+        if (keywordNet && keywordNet !== keyword) {
+          clauses.push(`school_net.eq.${keywordNet}`);
+        }
+        countQuery = countQuery.or(clauses.join(","));
+      }
+
+      const { data, count, error } = await countQuery
+        .order("name_zh", { ascending: true, nullsFirst: false })
+        .order("school_id", { ascending: true })
+        .range(from, to);
+
+      if (error) {
+        console.error("[schools] Search query failed", {
+          code: error.code,
+          message: error.message,
+        });
+        return { ...empty, unavailable: true };
+      }
+
+      const schools = (data ?? [])
+        .map(normalizeSchoolRow)
+        .filter((item): item is SchoolRecord => item !== null);
+      const totalCount = count ?? schools.length;
+      const totalPages = totalCount > 0 ? Math.ceil(totalCount / pageSize) : 0;
+
+      return {
+        schools,
+        totalCount,
+        page,
+        pageSize,
+        totalPages,
+        unavailable: false,
+      };
     }
 
-    if (financeType) {
-      query = query.eq("finance_type", financeType);
-    }
-
-    if (keyword) {
-      const pattern = `%${keyword}%`;
-      query = query.or(
-        `name_zh.ilike.${pattern},name_en.ilike.${pattern},address_zh.ilike.${pattern},address_en.ilike.${pattern},edb_reg_no.ilike.${pattern}`,
-      );
-    }
-
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
-
-    const { data, count, error } = await query
-      .order("name_zh", { ascending: true, nullsFirst: false })
-      .order("school_id", { ascending: true })
-      .range(from, to);
-
-    if (error) {
-      console.error("[schools] Search query failed", {
-        code: error.code,
-        message: error.message,
-      });
+    // For queries that may contain kindergartens, fetch matching rows and merge duplicate KG sessions
+    // (same name_zh + address_zh) so pagination and counts reflect true unique schools.
+    const { rows, failed } = await fetchAllPaginatedRows(buildFilteredQuery);
+    if (failed) {
       return { ...empty, unavailable: true };
     }
 
-    const schools = (data ?? [])
+    const normalized = rows
       .map(normalizeSchoolRow)
       .filter((item): item is SchoolRecord => item !== null);
-    const totalCount = count ?? schools.length;
+    const merged = mergeSchoolRecords(normalized);
+    const totalCount = merged.length;
     const totalPages = totalCount > 0 ? Math.ceil(totalCount / pageSize) : 0;
+    const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
+    const start = (safePage - 1) * pageSize;
 
     return {
-      schools,
+      schools: merged.slice(start, start + pageSize),
       totalCount,
-      page,
+      page: safePage,
       pageSize,
       totalPages,
       unavailable: false,
@@ -450,6 +760,8 @@ export async function getSchoolById(
   if (!supabase) return null;
 
   try {
+    let baseRecord: SchoolRecord | null = null;
+
     if (UUID_REGEX.test(identifier)) {
       const { data, error } = await supabase
         .from("schools")
@@ -459,34 +771,85 @@ export async function getSchoolById(
         .maybeSingle();
 
       if (!error && data) {
-        return normalizeSchoolRow(data);
-      }
-
-      // Compatibility fallback if an alternate schema exposes an `id` column.
-      if (error && error.code !== "42703") {
+        baseRecord = normalizeSchoolRow(data);
+      } else if (error && error.code !== "42703") {
         console.error("[schools] getSchoolById UUID query failed", {
           code: error.code,
         });
       }
-      return null;
+    } else {
+      const { data, error } = await supabase
+        .from("schools")
+        .select("*")
+        .eq("edb_reg_no", identifier)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      if (error) {
+        console.error("[schools] getSchoolById edb_reg_no query failed", {
+          code: error.code,
+        });
+        return null;
+      }
+
+      baseRecord = data ? normalizeSchoolRow(data) : null;
     }
 
-    // Fallback: lookup by EDB registration number for human-readable/legacy links.
-    const { data, error } = await supabase
-      .from("schools")
-      .select("*")
-      .eq("edb_reg_no", identifier)
-      .eq("is_active", true)
-      .maybeSingle();
+    if (!baseRecord) return null;
 
-    if (error) {
-      console.error("[schools] getSchoolById edb_reg_no query failed", {
-        code: error.code,
-      });
-      return null;
+    // For kindergartens, gather sibling session rows (AM/PM/WD) sharing same name & address
+    // so the detail page shows all sessions without breaking direct UUID links.
+    if (
+      isKindergartenCategory(baseRecord.category) &&
+      baseRecord.nameZh &&
+      baseRecord.addressZh
+    ) {
+      const { data: siblings } = await supabase
+        .from("schools")
+        .select("*")
+        .eq("is_active", true)
+        .in("category", ["幼稚園", "幼稚園暨幼兒中心"])
+        .eq("name_zh", baseRecord.nameZh)
+        .eq("address_zh", baseRecord.addressZh);
+
+      if (siblings && siblings.length > 1) {
+        const normalizedSiblings = siblings
+          .map(normalizeSchoolRow)
+          .filter((item): item is SchoolRecord => item !== null);
+        const sessions = sortSessions(
+          normalizedSiblings.flatMap((item) => item.sessions),
+        );
+        const enrichedProfile =
+          baseRecord.profileData ??
+          normalizedSiblings.find((item) => item.profileData)?.profileData ??
+          null;
+        return {
+          ...baseRecord,
+          sessions,
+          session: sessions.length > 0 ? sessions.join("／") : baseRecord.session,
+          phone:
+            baseRecord.phone ??
+            normalizedSiblings.find((item) => item.phone)?.phone ??
+            null,
+          website:
+            baseRecord.website ??
+            normalizedSiblings.find((item) => item.website)?.website ??
+            null,
+          principalName:
+            baseRecord.principalName ??
+            normalizedSiblings.find((item) => item.principalName)
+              ?.principalName ??
+            null,
+          tuitionFee:
+            baseRecord.tuitionFee ??
+            normalizedSiblings.find((item) => item.tuitionFee)?.tuitionFee ??
+            null,
+          profileData: enrichedProfile,
+        };
+      }
     }
 
-    return data ? normalizeSchoolRow(data) : null;
+    return baseRecord;
   } catch (err) {
     console.error("[schools] Unexpected getSchoolById error", err);
     return null;
@@ -511,13 +874,15 @@ export async function getRelatedSchools(
 
     if (school.stageKey === "special" || school.stageKey === "international") {
       query = applyStageFilter(query, school.stageKey);
+    } else if (school.stageKey === "kindergarten") {
+      query = query.in("category", ["幼稚園", "幼稚園暨幼兒中心"]);
     } else if (school.category) {
       query = query.eq("category", school.category);
     }
 
     const { data, error } = await query
       .order("name_zh", { ascending: true, nullsFirst: false })
-      .limit(limit);
+      .limit(school.stageKey === "kindergarten" ? limit * 4 : limit);
 
     if (error) {
       console.error("[schools] Related schools query failed", {
@@ -526,12 +891,28 @@ export async function getRelatedSchools(
       return [];
     }
 
-    const primaryMatches = (data ?? [])
-      .map(normalizeSchoolRow)
-      .filter((item): item is SchoolRecord => item !== null);
+    const selfKey = getDedupeKey(
+      school.schoolId,
+      school.category,
+      school.nameZh,
+      school.addressZh,
+    );
 
-    // If a special/international school has fewer than 4 matches in the same district,
-    // gracefully fill remaining slots with same-district schools of the same base category.
+    const normalized = (data ?? [])
+      .map(normalizeSchoolRow)
+      .filter((item): item is SchoolRecord => item !== null)
+      .filter(
+        (item) =>
+          getDedupeKey(
+            item.schoolId,
+            item.category,
+            item.nameZh,
+            item.addressZh,
+          ) !== selfKey,
+      );
+
+    const primaryMatches = mergeSchoolRecords(normalized);
+
     if (
       primaryMatches.length < limit &&
       school.category &&
@@ -553,10 +934,10 @@ export async function getRelatedSchools(
 
       if (!fallback.error && fallback.data) {
         for (const row of fallback.data) {
-          const normalized = normalizeSchoolRow(row);
-          if (normalized && !existingIds.has(normalized.schoolId)) {
-            primaryMatches.push(normalized);
-            existingIds.add(normalized.schoolId);
+          const item = normalizeSchoolRow(row);
+          if (item && !existingIds.has(item.schoolId)) {
+            primaryMatches.push(item);
+            existingIds.add(item.schoolId);
             if (primaryMatches.length >= limit) break;
           }
         }
@@ -570,14 +951,36 @@ export async function getRelatedSchools(
   }
 }
 
-export async function getSchoolDirectoryStats(): Promise<SchoolDirectoryStats> {
-  const empty: SchoolDirectoryStats = {
+type SlimAnalyticsRow = {
+  school_id: string;
+  name_zh: string | null;
+  address_zh: string | null;
+  category: string | null;
+  finance_type: string | null;
+  district: string | null;
+  school_net: string | null;
+  metadata: JsonRecord | null;
+};
+
+async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
+  const empty: SchoolAnalyticsData = {
     total: 0,
     kindergarten: 0,
     primary: 0,
     secondary: 0,
     special: 0,
     international: 0,
+    internationalAndSpecial: 0,
+    maxDistrictCount: 0,
+    districtsByRegion: HK_DISTRICT_GROUPS.map((group) => ({
+      region: group.region,
+      tone: group.tone,
+      total: 0,
+      districts: group.districts.map((district) => ({ district, count: 0 })),
+    })),
+    availableSchoolNets: [],
+    popularSchoolNets: [],
+    financeBreakdown: [],
     unavailable: false,
   };
 
@@ -587,42 +990,261 @@ export async function getSchoolDirectoryStats(): Promise<SchoolDirectoryStats> {
   }
 
   try {
-    const countStage = (stage: SchoolStageKey) => {
-      const base = supabase
+    const { rows, failed } = await fetchAllPaginatedRows((from, to) =>
+      supabase
         .from("schools")
-        .select("school_id", { count: "exact", head: true })
+        .select(
+          "school_id,name_zh,address_zh,category,finance_type,district,school_net,metadata",
+        )
         .eq("is_active", true)
-        .neq("edb_reg_no", "0");
-      return applyStageFilter(base, stage);
-    };
+        .neq("edb_reg_no", "0")
+        .order("school_id", { ascending: true })
+        .range(from, to),
+    );
 
-    const [totalRes, kgRes, priRes, secRes, specRes, intlRes] = await Promise.all([
-      countStage("all"),
-      countStage("kindergarten"),
-      countStage("primary"),
-      countStage("secondary"),
-      countStage("special"),
-      countStage("international"),
-    ]);
-
-    if (totalRes.error) {
-      console.error("[schools] Stats query failed", {
-        code: totalRes.error.code,
-      });
+    if (failed) {
       return { ...empty, unavailable: true };
     }
 
+    // Deduplicate kindergartens by (name_zh, address_zh); keep primary/secondary independent.
+    const uniqueMap = new Map<string, SlimAnalyticsRow>();
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      if (!row) continue;
+      const schoolId = cleanText(row.school_id);
+      const nameZh = cleanText(row.name_zh);
+      if (!schoolId || !nameZh) continue;
+
+      const category = cleanText(row.category);
+      const addressZh = cleanText(row.address_zh);
+      const key = getDedupeKey(schoolId, category, nameZh, addressZh);
+
+      if (!uniqueMap.has(key)) {
+        uniqueMap.set(key, {
+          school_id: schoolId,
+          name_zh: nameZh,
+          address_zh: addressZh,
+          category,
+          finance_type: cleanText(row.finance_type),
+          district: cleanText(row.district),
+          school_net: cleanText(row.school_net, { hideNotApplicable: true }),
+          metadata: asRecord(row.metadata),
+        });
+      }
+    }
+
+    let total = 0;
+    let kindergarten = 0;
+    let primary = 0;
+    let secondary = 0;
+    let special = 0;
+    let international = 0;
+    let internationalAndSpecial = 0;
+
+    const districtCounts = new Map<string, number>();
+    const schoolNetCounts = new Map<string, number>();
+    const financeCounts = new Map<string, number>();
+
+    for (const item of uniqueMap.values()) {
+      total += 1;
+
+      const fullCat = cleanText(item.metadata?.full_category);
+      const combined = `${item.category ?? ""} ${fullCat ?? ""}`;
+      const isSpecial = combined.includes("特殊");
+      const isInternational =
+        combined.includes("國際") || item.finance_type === "英基學校協會";
+
+      if (isKindergartenCategory(item.category)) {
+        kindergarten += 1;
+      } else if (item.category === "小學") {
+        primary += 1;
+      } else if (item.category === "中學") {
+        secondary += 1;
+      }
+
+      if (isSpecial) special += 1;
+      if (isInternational) international += 1;
+      if (isSpecial || isInternational) internationalAndSpecial += 1;
+
+      if (item.district) {
+        districtCounts.set(
+          item.district,
+          (districtCounts.get(item.district) ?? 0) + 1,
+        );
+      }
+
+      if (item.school_net) {
+        schoolNetCounts.set(
+          item.school_net,
+          (schoolNetCounts.get(item.school_net) ?? 0) + 1,
+        );
+      }
+
+      if (item.finance_type) {
+        financeCounts.set(
+          item.finance_type,
+          (financeCounts.get(item.finance_type) ?? 0) + 1,
+        );
+      }
+    }
+
+    let maxDistrictCount = 0;
+    const districtsByRegion: RegionDistrictStats[] = HK_DISTRICT_GROUPS.map(
+      (group) => {
+        const districts = group.districts
+          .map((district) => {
+            const count = districtCounts.get(district) ?? 0;
+            if (count > maxDistrictCount) maxDistrictCount = count;
+            return { district, count };
+          })
+          .sort((a, b) => b.count - a.count);
+
+        const regionTotal = districts.reduce((sum, d) => sum + d.count, 0);
+        return {
+          region: group.region,
+          tone: group.tone,
+          total: regionTotal,
+          districts,
+        };
+      },
+    );
+
+    const availableSchoolNets: SchoolNetOption[] = Array.from(
+      schoolNetCounts.entries(),
+    )
+      .sort((a, b) => {
+        const numA = Number.parseInt(a[0], 10);
+        const numB = Number.parseInt(b[0], 10);
+        if (Number.isFinite(numA) && Number.isFinite(numB)) {
+          return numA - numB;
+        }
+        return a[0].localeCompare(b[0]);
+      })
+      .map(([net, count]) => ({
+        net,
+        count,
+        areaLabel: getSchoolNetAreaLabel(net),
+      }));
+
+    const netLookup = new Map(availableSchoolNets.map((n) => [n.net, n]));
+    const popularSchoolNets: SchoolNetOption[] = POPULAR_SCHOOL_NET_CODES.map(
+      (code) => netLookup.get(code),
+    ).filter((item): item is SchoolNetOption => Boolean(item));
+
+    // Build finance stacked bar (官立 / 資助 / 直資 / 私立 + 其他如英基／私立獨立／按位津貼)
+    const govCount = financeCounts.get("官立") ?? 0;
+    const aidedCount = financeCounts.get("資助") ?? 0;
+    const dssCount = financeCounts.get("直接資助計劃") ?? 0;
+    const privateCount = financeCounts.get("私立") ?? 0;
+    const esfAndPisCount =
+      (financeCounts.get("英基學校協會") ?? 0) +
+      (financeCounts.get("私立獨立學校計劃") ?? 0) +
+      (financeCounts.get("按位津貼") ?? 0);
+
+    const rawFinanceSegments: Array<
+      Omit<FinanceBreakdownItem, "percentage">
+    > = (
+      [
+        {
+          key: "government",
+          label: "官立",
+          filterValue: "官立",
+          count: govCount,
+          tone: "ocean" as const,
+        },
+        {
+          key: "aided",
+          label: "資助",
+          filterValue: "資助",
+          count: aidedCount,
+          tone: "sage" as const,
+        },
+        {
+          key: "dss",
+          label: "直資",
+          filterValue: "直接資助計劃",
+          count: dssCount,
+          tone: "apricot" as const,
+        },
+        {
+          key: "private",
+          label: "私立",
+          filterValue: "私立",
+          count: privateCount,
+          tone: "terracotta" as const,
+        },
+        ...(esfAndPisCount > 0
+          ? [
+              {
+                key: "other_schemes",
+                label: "英基／私獨／按位",
+                filterValue: "英基學校協會",
+                count: esfAndPisCount,
+                tone: "indigo" as const,
+              },
+            ]
+          : []),
+      ] satisfies Array<Omit<FinanceBreakdownItem, "percentage">>
+    ).filter((seg) => seg.count > 0);
+
+    const financeTotal = rawFinanceSegments.reduce(
+      (sum, seg) => sum + seg.count,
+      0,
+    );
+    const financeBreakdown: FinanceBreakdownItem[] = rawFinanceSegments.map(
+      (seg) => ({
+        ...seg,
+        percentage:
+          financeTotal > 0
+            ? Math.round((seg.count / financeTotal) * 1000) / 10
+            : 0,
+      }),
+    );
+
     return {
-      total: totalRes.count ?? 0,
-      kindergarten: kgRes.count ?? 0,
-      primary: priRes.count ?? 0,
-      secondary: secRes.count ?? 0,
-      special: specRes.count ?? 0,
-      international: intlRes.count ?? 0,
+      total,
+      kindergarten,
+      primary,
+      secondary,
+      special,
+      international,
+      internationalAndSpecial,
+      maxDistrictCount,
+      districtsByRegion,
+      availableSchoolNets,
+      popularSchoolNets,
+      financeBreakdown,
       unavailable: false,
     };
   } catch (err) {
-    console.error("[schools] Unexpected stats error", err);
+    console.error("[schools] Unexpected analytics error", err);
     return { ...empty, unavailable: true };
   }
+}
+
+const getCachedSchoolAnalytics = unstable_cache(
+  computeSchoolAnalyticsUncached,
+  ["hk-school-analytics-v1"],
+  { revalidate: 300 },
+);
+
+export async function getSchoolAnalytics(): Promise<SchoolAnalyticsData> {
+  try {
+    return await getCachedSchoolAnalytics();
+  } catch {
+    return computeSchoolAnalyticsUncached();
+  }
+}
+
+export async function getSchoolDirectoryStats(): Promise<SchoolDirectoryStats> {
+  const analytics = await getSchoolAnalytics();
+  return {
+    total: analytics.total,
+    kindergarten: analytics.kindergarten,
+    primary: analytics.primary,
+    secondary: analytics.secondary,
+    special: analytics.special,
+    international: analytics.international,
+    unavailable: analytics.unavailable,
+  };
 }

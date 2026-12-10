@@ -6372,3 +6372,658 @@ a.topic-card {
   }
 }
 
+/* ==========================================================================
+   Interactive Hong Kong Schools Analytics Dashboard (/schools)
+   ========================================================================== */
+
+.schools-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  margin-top: 24px;
+}
+
+.schools-dashboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 24px;
+}
+
+.schools-dashboard-header h2 {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: clamp(22px, 2.5vw, 28px);
+  font-weight: 740;
+  letter-spacing: -0.03em;
+}
+
+.schools-dashboard-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+/* Overview KPI Grid */
+.dashboard-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dashboard-kpi-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 16px;
+  border-radius: 22px;
+  border: 1px solid rgb(45 90 39 / 12%);
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgb(30 41 59 / 4%);
+  transition:
+    transform 170ms ease,
+    border-color 170ms ease,
+    box-shadow 170ms ease;
+}
+
+a.dashboard-kpi-card:hover {
+  transform: translateY(-3px);
+  border-color: rgb(45 90 39 / 28%);
+  box-shadow: 0 16px 32px rgb(30 41 59 / 8%);
+}
+
+.dashboard-kpi-card--total {
+  background:
+    radial-gradient(ellipse at 92% 8%, rgb(230 240 234 / 90%), transparent 16rem),
+    linear-gradient(160deg, #ffffff 0%, #f4faf5 100%);
+  border-color: rgb(45 90 39 / 20%);
+}
+
+.dashboard-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dashboard-kpi-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 13px;
+}
+
+.dashboard-kpi-icon--sage {
+  background: #e7f3ea;
+  color: var(--forest);
+}
+
+.dashboard-kpi-icon--apricot {
+  background: #fbf0e1;
+  color: #8f4d17;
+}
+
+.dashboard-kpi-icon--ocean {
+  background: #e5f2fb;
+  color: #1c5478;
+}
+
+.dashboard-kpi-icon--indigo {
+  background: #edf0fb;
+  color: #364780;
+}
+
+.dashboard-kpi-tag {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef5f0;
+  color: var(--forest-deep);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.dashboard-kpi-arrow {
+  color: #94a3b8;
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
+  color: var(--forest);
+  transform: translateX(2px);
+}
+
+.dashboard-kpi-value {
+  margin: 14px 0 3px;
+  color: var(--ink);
+  font-size: clamp(24px, 2.6vw, 31px);
+  font-weight: 780;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.dashboard-kpi-label {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dashboard-kpi-sub {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.dashboard-kpi-split-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* Dashboard Panels */
+.dashboard-panel {
+  padding: 22px 24px;
+  border-radius: 26px;
+  border: 1px solid rgb(45 90 39 / 12%);
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgb(30 41 59 / 4%);
+}
+
+.dashboard-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 18px;
+}
+
+.dashboard-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-panel-title-wrap h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 17.5px;
+  font-weight: 740;
+}
+
+.dashboard-panel-title-wrap p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.dashboard-panel-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+}
+
+.dashboard-panel-icon--sage {
+  background: var(--sage);
+  color: var(--forest);
+}
+
+.dashboard-panel-icon--apricot {
+  background: var(--clay-wash);
+  color: #8f4d17;
+}
+
+.dashboard-panel-icon--ocean {
+  background: #e5f2fb;
+  color: #1c5478;
+}
+
+.dashboard-panel-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #f3f8f8;
+  border: 1px solid #e1ecee;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Finance Stacked Proportion Bar */
+.dashboard-stacked-bar {
+  display: flex;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #eef4f6;
+  gap: 2px;
+}
+
+.dashboard-stacked-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  transition:
+    filter 150ms ease,
+    transform 150ms ease;
+}
+
+.dashboard-stacked-segment:hover {
+  filter: brightness(1.07);
+}
+
+.dashboard-stacked-segment--ocean {
+  background: #2b6b94;
+}
+
+.dashboard-stacked-segment--sage {
+  background: #2d5a27;
+}
+
+.dashboard-stacked-segment--apricot {
+  background: #c47b35;
+}
+
+.dashboard-stacked-segment--terracotta {
+  background: #b55a44;
+}
+
+.dashboard-stacked-segment--indigo {
+  background: #4e639e;
+}
+
+.dashboard-finance-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.dashboard-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-radius: 14px;
+  border: 1px solid #e3edef;
+  background: #fafdfd;
+  font-size: 13px;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease,
+    transform 150ms ease;
+}
+
+.dashboard-legend-chip:hover {
+  border-color: rgb(45 90 39 / 32%);
+  background: #f2f8f3;
+  transform: translateY(-1px);
+}
+
+.dashboard-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.dashboard-legend-dot--ocean {
+  background: #2b6b94;
+}
+
+.dashboard-legend-dot--sage {
+  background: #2d5a27;
+}
+
+.dashboard-legend-dot--apricot {
+  background: #c47b35;
+}
+
+.dashboard-legend-dot--terracotta {
+  background: #b55a44;
+}
+
+.dashboard-legend-dot--indigo {
+  background: #4e639e;
+}
+
+.dashboard-legend-name {
+  color: var(--ink-soft);
+  font-weight: 650;
+}
+
+.dashboard-legend-count {
+  color: var(--ink);
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-legend-pct {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Popular Primary 1 School Nets Grid */
+.dashboard-nets-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dashboard-net-card {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 16px 14px;
+  border-radius: 19px;
+  border: 1px solid rgb(45 90 39 / 13%);
+  background: linear-gradient(155deg, #ffffff 0%, #f8fbf9 100%);
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dashboard-net-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--forest);
+  box-shadow: 0 12px 24px rgb(45 90 39 / 9%);
+}
+
+.dashboard-net-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dashboard-net-code {
+  color: var(--forest-deep);
+  font-size: 20px;
+  font-weight: 780;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-net-count {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--clay-wash);
+  color: #8f4d17;
+  font-size: 11.5px;
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-net-area {
+  margin: 7px 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  flex: 1 1 auto;
+}
+
+.dashboard-net-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--forest);
+  font-size: 12px;
+  font-weight: 720;
+}
+
+/* 18-District Regional Bar Charts */
+.dashboard-regions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.dashboard-region-card {
+  padding: 18px 18px 16px;
+  border-radius: 20px;
+  border: 1px solid #e3edef;
+  background: #fafdfd;
+}
+
+.dashboard-region-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #dde8ea;
+}
+
+.dashboard-region-head h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 740;
+}
+
+.dashboard-region-total {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dde8ea;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-district-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dashboard-district-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  margin-inline: -8px;
+  border-radius: 11px;
+  transition: background-color 140ms ease;
+}
+
+.dashboard-district-row:hover {
+  background: #eef6f1;
+}
+
+.dashboard-district-name {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.dashboard-district-track {
+  display: block;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e6eff1;
+}
+
+.dashboard-district-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 260ms ease;
+}
+
+.dashboard-district-fill--apricot {
+  background: linear-gradient(90deg, #c47b35 0%, #d89b5c 100%);
+}
+
+.dashboard-district-fill--sage {
+  background: linear-gradient(90deg, #2d5a27 0%, #52884b 100%);
+}
+
+.dashboard-district-fill--ocean {
+  background: linear-gradient(90deg, #2b6b94 0%, #4d94bd 100%);
+}
+
+.dashboard-district-count {
+  text-align: right;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Official EDB Profile Data Card on /schools/[id] */
+.school-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 26px 28px;
+  border-radius: 26px;
+  border: 1px solid rgb(45 90 39 / 13%);
+  background: #ffffff;
+  box-shadow: 0 12px 30px rgb(30 41 59 / 5%);
+}
+
+.school-profile-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.school-profile-fact {
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid #e5eff1;
+  background: #f8fbfb;
+}
+
+.school-profile-fact strong {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 730;
+  line-height: 1.4;
+}
+
+.school-profile-motto {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  border: 1px solid rgb(184 115 51 / 24%);
+  background: linear-gradient(155deg, #fdf8f2 0%, #ffffff 100%);
+  color: #8f4d17;
+}
+
+.school-profile-motto p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.65;
+}
+
+.school-profile-block h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  color: var(--forest-deep);
+  font-size: 15.5px;
+  font-weight: 740;
+}
+
+.school-profile-block p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  line-height: 1.85;
+}
+
+.school-profile-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 14px;
+  border-top: 1px dashed #e2ecee;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+@media (max-width: 1120px) {
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-nets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-regions-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-kpi-card--total,
+  .dashboard-kpi-card--split {
+    grid-column: span 2;
+  }
+
+  .dashboard-panel,
+  .school-profile-card {
+    padding: 18px;
+    border-radius: 22px;
+  }
+
+  .dashboard-nets-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-kpi-card,
+  .dashboard-kpi-arrow,
+  .dashboard-net-card,
+  .dashboard-legend-chip,
+  .dashboard-district-fill {
+    transition: none;
+  }
+
+  a.dashboard-kpi-card:hover,
+  .dashboard-net-card:hover,
+  .dashboard-legend-chip:hover {
+    transform: none;
+  }
+}
+
+

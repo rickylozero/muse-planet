@@ -7,6 +7,7 @@ import {
   BookOpen,
   Globe2,
   GraduationCap,
+  Hash,
   HeartHandshake,
   Landmark,
   LayoutGrid,
@@ -19,9 +20,11 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
+  getSchoolNetAreaLabel,
   HK_DISTRICT_GROUPS,
   SCHOOL_FINANCE_TYPES,
   SCHOOL_STAGE_OPTIONS,
+  type SchoolNetOption,
   type SchoolStageKey,
 } from "@/lib/school-constants";
 import type { SchoolDirectoryStats } from "@/lib/schools";
@@ -40,6 +43,8 @@ type SchoolSearchControlsProps = {
   initialCategory: SchoolStageKey;
   initialDistrict: string;
   initialFinance: string;
+  initialSchoolNet: string;
+  availableSchoolNets: SchoolNetOption[];
   totalCount: number;
   page: number;
   totalPages: number;
@@ -51,6 +56,7 @@ function buildSchoolsHref(next: {
   category?: SchoolStageKey;
   district?: string;
   finance?: string;
+  schoolNet?: string;
 }): string {
   const params = new URLSearchParams();
   const trimmedQ = next.q?.trim();
@@ -60,6 +66,7 @@ function buildSchoolsHref(next: {
   }
   if (next.district) params.set("district", next.district);
   if (next.finance) params.set("finance", next.finance);
+  if (next.schoolNet) params.set("schoolNet", next.schoolNet);
   const qs = params.toString();
   return qs ? `/schools?${qs}` : "/schools";
 }
@@ -90,6 +97,8 @@ export function SchoolSearchControls({
   initialCategory,
   initialDistrict,
   initialFinance,
+  initialSchoolNet,
+  availableSchoolNets,
   totalCount,
   page,
   totalPages,
@@ -104,6 +113,7 @@ export function SchoolSearchControls({
     category?: SchoolStageKey;
     district?: string;
     finance?: string;
+    schoolNet?: string;
   }) => {
     const href = buildSchoolsHref({
       q: overrides.q !== undefined ? overrides.q : queryText,
@@ -113,6 +123,10 @@ export function SchoolSearchControls({
         overrides.district !== undefined ? overrides.district : initialDistrict,
       finance:
         overrides.finance !== undefined ? overrides.finance : initialFinance,
+      schoolNet:
+        overrides.schoolNet !== undefined
+          ? overrides.schoolNet
+          : initialSchoolNet,
     });
     startTransition(() => {
       router.push(href, { scroll: false });
@@ -140,7 +154,8 @@ export function SchoolSearchControls({
     initialQuery ||
       initialCategory !== "all" ||
       initialDistrict ||
-      initialFinance,
+      initialFinance ||
+      initialSchoolNet,
   );
 
   const activeStageLabel =
@@ -155,7 +170,7 @@ export function SchoolSearchControls({
     >
       <form className="schools-search-form" onSubmit={handleSubmit} role="search">
         <label htmlFor="schools-search-input" className="sr-only">
-          輸入中英文校名、地址或學校註冊編號
+          輸入中英文校名、地址、校網編號或學校註冊編號
         </label>
         <div className="schools-search-input-wrap">
           <Search
@@ -170,7 +185,7 @@ export function SchoolSearchControls({
             name="q"
             value={queryText}
             onChange={(event) => setQueryText(event.target.value)}
-            placeholder="輸入中英文校名、街道地址或 EDB 編號（例如：聖公會、九龍塘、拔萃）..."
+            placeholder="輸入中英文校名、地址、校網編號（如 41、34、91）或 EDB 編號..."
             className="schools-search-input"
             autoComplete="off"
           />
@@ -263,6 +278,28 @@ export function SchoolSearchControls({
         </div>
 
         <div className="schools-select-group">
+          <label htmlFor="schools-net-select" className="schools-select-label">
+            <Hash size={14} strokeWidth={2} aria-hidden="true" />
+            <span>所屬校網</span>
+          </label>
+          <select
+            id="schools-net-select"
+            className="schools-select"
+            value={initialSchoolNet}
+            onChange={(event) =>
+              navigateWithFilters({ schoolNet: event.target.value })
+            }
+          >
+            <option value="">全部小一校網</option>
+            {availableSchoolNets.map((item) => (
+              <option key={item.net} value={item.net}>
+                {item.net} 網 · {item.areaLabel}（{item.count} 間）
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="schools-select-group">
           <label htmlFor="schools-finance-select" className="schools-select-label">
             <Landmark size={14} strokeWidth={2} aria-hidden="true" />
             <span>資助類型</span>
@@ -344,6 +381,19 @@ export function SchoolSearchControls({
                 onClick={() => navigateWithFilters({ district: "" })}
               >
                 <span>分區：{initialDistrict}</span>
+                <X size={13} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            ) : null}
+            {initialSchoolNet ? (
+              <button
+                type="button"
+                className="schools-active-chip"
+                onClick={() => navigateWithFilters({ schoolNet: "" })}
+              >
+                <span>
+                  校網：{initialSchoolNet} 網（
+                  {getSchoolNetAreaLabel(initialSchoolNet)}）
+                </span>
                 <X size={13} strokeWidth={2.2} aria-hidden="true" />
               </button>
             ) : null}

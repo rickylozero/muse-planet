@@ -1,0 +1,72 @@
+name: Sync EDB School Profiles
+
+on:
+  schedule:
+    # 每月 1 號香港時間凌晨 03:00（UTC 每月 1 號 19:00）自動執行
+    - cron: "0 19 1 * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "單次最多同步的學校數量（輸入 0 代表全部待更新學校）"
+        required: false
+        default: "150"
+        type: string
+      stage:
+        description: "同步學校階段"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - primary
+          - secondary
+          - kindergarten
+      dry_run:
+        description: "僅測試抓取與解析，不寫入 Supabase"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-school-profiles
+  cancel-in-progress: false
+
+jobs:
+  sync-profiles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run EDB school profiles sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SYNC_LIMIT: ${{ inputs.limit || '300' }}
+          SYNC_STAGE: ${{ inputs.stage || 'all' }}
+          SYNC_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY GitHub Secrets must be configured." >&2
+            exit 1
+          fi
+
+          ARGS="--limit=${SYNC_LIMIT} --stage=${SYNC_STAGE} --delay=400"
+          if [ "$SYNC_DRY_RUN" = "true" ]; then
+            ARGS="${ARGS} --dry-run"
+          fi
+
+          npx --yes tsx scripts/sync-edb-profiles.ts $ARGS
