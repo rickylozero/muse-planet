@@ -1,13 +1,22 @@
 import Link from "next/link";
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUpRight,
+  Baby,
+  BookOpen,
   BookOpenText,
   Compass,
+  Globe2,
+  GraduationCap,
+  HeartHandshake,
   HeartPulse,
   Landmark,
+  MapPinned,
   Newspaper,
   Orbit,
+  School,
+  Search,
   Sparkles,
   ShieldCheck,
 } from "lucide-react";
@@ -18,6 +27,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getHomeContent } from "@/lib/content";
+import { getSchoolDirectoryStats } from "@/lib/schools";
 
 type Topic = {
   slug: string;
@@ -59,10 +69,26 @@ const topics: Topic[] = [
   },
 ];
 
+const schoolStageShortcuts: ReadonlyArray<{
+  key: string;
+  label: string;
+  tone: "apricot" | "sage" | "ocean" | "terracotta" | "indigo";
+  Icon: LucideIcon;
+}> = [
+  { key: "kindergarten", label: "幼稚園", tone: "apricot", Icon: Baby },
+  { key: "primary", label: "小學", tone: "sage", Icon: BookOpen },
+  { key: "secondary", label: "中學", tone: "ocean", Icon: GraduationCap },
+  { key: "special", label: "特殊學校", tone: "terracotta", Icon: HeartHandshake },
+  { key: "international", label: "國際學校", tone: "indigo", Icon: Globe2 },
+];
+
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const homeContent = await getHomeContent();
+  const [homeContent, schoolStats] = await Promise.all([
+    getHomeContent(),
+    getSchoolDirectoryStats(),
+  ]);
 
   return (
     <div className="site-frame">
@@ -80,12 +106,17 @@ export default async function Home() {
               <span className="hero-title-highlight">陪孩子自在探索成長。</span>
             </h1>
             <p className="hero-description">
-              教育快訊、升學情報與親子日常，沿著清楚可靠的資訊軌道，陪孩子自在探索。
+              教育快訊、全港學校資料庫與親子日常，沿著清楚可靠的資訊軌道，陪孩子自在探索。
             </p>
             <div className="hero-actions">
-              <a className="button-primary" href="#topics">
+              <Link className="button-primary" href="/schools">
+                <School size={16} strokeWidth={1.9} aria-hidden="true" />
+                搜尋全港學校
+                <ArrowRight size={15} strokeWidth={1.9} aria-hidden="true" />
+              </Link>
+              <a className="button-quiet" href="#topics">
                 探索成長主題
-                <ArrowDown size={16} strokeWidth={1.8} aria-hidden="true" />
+                <ArrowDown size={15} strokeWidth={1.8} aria-hidden="true" />
               </a>
               <a className="button-quiet" href="#promise">
                 了解平台理念
@@ -177,12 +208,115 @@ export default async function Home() {
           )}
         </section>
 
+        <section
+          className="page-shell home-schools-section"
+          id="schools"
+          aria-labelledby="home-schools-title"
+        >
+          <div className="home-schools-card">
+            <div className="home-schools-copy">
+              <p className="eyebrow">
+                <span className="section-heading-icon" aria-hidden="true">
+                  <School size={14} strokeWidth={2} />
+                </span>
+                <span>03 · HK SCHOOL DIRECTORY</span>
+              </p>
+              <h2 className="home-schools-title" id="home-schools-title">
+                全港學校搜尋大廳
+              </h2>
+              <p className="home-schools-desc">
+                {schoolStats.total > 0
+                  ? `完整收錄全港 18 區 ${schoolStats.total.toLocaleString("zh-HK")} 間幼稚園、小學、中學、特殊及國際學校，支援校名與地址搜尋、互動地圖及同區學校比較。`
+                  : "一站式查閱全港 18 區幼稚園、小學、中學、特殊及國際學校檔案，支援即時篩選、互動地圖與聯絡資訊。"}
+              </p>
+
+              <form
+                action="/schools"
+                method="get"
+                className="home-schools-search"
+                role="search"
+              >
+                <label htmlFor="home-school-q" className="sr-only">
+                  搜尋全港學校中英文校名或地址
+                </label>
+                <div className="home-schools-input-wrap">
+                  <Search
+                    size={17}
+                    strokeWidth={2}
+                    className="home-schools-input-icon"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="home-school-q"
+                    type="search"
+                    name="q"
+                    placeholder="輸入校名或地區關鍵字，立即查閱學校檔案..."
+                    className="home-schools-input"
+                  />
+                </div>
+                <button type="submit" className="home-schools-submit">
+                  <span>立即搜尋</span>
+                  <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </form>
+
+              <div className="home-schools-shortcuts" aria-label="按學校階段快速瀏覽">
+                {schoolStageShortcuts.map(({ key, label, tone, Icon }) => (
+                  <Link
+                    key={key}
+                    href={`/schools?category=${key}`}
+                    className={`school-badge school-badge--lg school-badge--interactive school-badge--${tone}`}
+                  >
+                    <Icon size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{label}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="home-schools-aside">
+              <div className="home-schools-stat-box">
+                <div className="home-schools-stat-row">
+                  <span className="home-schools-stat-icon" aria-hidden="true">
+                    <School size={18} strokeWidth={1.9} />
+                  </span>
+                  <div>
+                    <strong>
+                      {schoolStats.total > 0
+                        ? `${schoolStats.total.toLocaleString("zh-HK")}+`
+                        : "3,400+"}
+                    </strong>
+                    <span>全港註冊學校檔案</span>
+                  </div>
+                </div>
+                <div className="home-schools-stat-row">
+                  <span
+                    className="home-schools-stat-icon home-schools-stat-icon--apricot"
+                    aria-hidden="true"
+                  >
+                    <MapPinned size={18} strokeWidth={1.9} />
+                  </span>
+                  <div>
+                    <strong>全港 18 區</strong>
+                    <span>內嵌互動地圖與一鍵導航</span>
+                  </div>
+                </div>
+              </div>
+
+              <Link href="/schools" className="button-primary home-schools-cta">
+                <span>進入全港學校搜尋大廳</span>
+                <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
         <section className="topics-section" id="topics" aria-labelledby="topics-title">
           <div className="page-shell">
             <SectionHeading
               headingId="topics-title"
               icon={Compass}
-              kicker="03 · FIND YOUR TOPIC"
+              kicker="04 · FIND YOUR TOPIC"
               title="每個成長階段，都有值得看的事"
               description="升學、學習與健康，挑選家庭此刻最關心的方向。"
               sideNote="挑一個此刻最關心的方向"

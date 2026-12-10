@@ -5,10 +5,10 @@ import { WeatherWidget } from "@/components/weather-widget";
 const navigation = [
   { href: "/#today", label: "每日快訊" },
   { href: "/#edb", label: "焦點資訊" },
+  { href: "/schools", label: "全港學校" },
   { href: "/#topics", label: "主題探索" },
   { href: "/#promise", label: "平台理念" },
-  // 之後第三階段與會員功能上線時，取消以下註解即可顯示：
-  // { href: "/schools", label: "學校資訊" },
+  // 之後會員功能上線時，取消以下註解即可顯示：
   // { href: "/login", label: "登入 / 註冊" },
 ];
 

@@ -20,6 +20,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1,
     },
     {
+      url: new URL("/schools", siteUrl).toString(),
+      lastModified: now,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    },
+    {
       url: new URL("/about", siteUrl).toString(),
       lastModified: now,
       changeFrequency: "monthly",
