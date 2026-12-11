@@ -1,4 +1,4 @@
-name: Sync EDB School Profiles
+name: Sync School Profiles
 
 on:
   schedule:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       limit:
-        description: "單次最多同步的學校數量（輸入 0 代表全部待更新學校）"
+        description: "單次最多同步的學校數量（預設 20 方便測試；輸入 0 代表全部待更新學校）"
         required: false
-        default: "150"
+        default: "20"
         type: string
       stage:
         description: "同步學校階段"
@@ -55,7 +55,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          SYNC_LIMIT: ${{ inputs.limit || '300' }}
+          SYNC_LIMIT: ${{ github.event_name == 'schedule' && '0' || inputs.limit || '20' }}
           SYNC_STAGE: ${{ inputs.stage || 'all' }}
           SYNC_DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
