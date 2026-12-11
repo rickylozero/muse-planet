@@ -2,6 +2,7 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
+import type { ContentCardItem } from "@/lib/content";
 import {
   createSupabaseAdminClient,
   isSupabaseAdminConfigured,
@@ -229,6 +230,41 @@ function cleanListField(value: unknown): string[] {
   return [];
 }
 
+const TUITION_HEADER_ARTIFACTS = new Set([
+  "堂費($)",
+  "學費($)",
+  "堂費 ($)",
+  "學費 ($)",
+  "年費($)",
+  "$",
+]);
+
+function cleanTuitionFee(value: unknown): string | null {
+  const cleaned = cleanText(value, { hideNotApplicable: true });
+  if (!cleaned) return null;
+  if (TUITION_HEADER_ARTIFACTS.has(cleaned.replace(/\s+/g, ""))) return null;
+  if (/^(?:堂費|學費)\s*[（(]?\s*\$?\s*[)）]?$/.test(cleaned)) return null;
+
+  // Format EDB KGP CSV numeric fees like "全日：32724" or "半日：118228" cleanly.
+  return cleaned.replace(
+    /(半日|全日)[：:]\s*(\d{3,7})(?!\d)/g,
+    (_, period: string, amount: string) => {
+      const formatted = Number.parseInt(amount, 10).toLocaleString("en-US");
+      return `${period}：HK$${formatted}／年`;
+    },
+  );
+}
+
+function extractUrlFromText(value: unknown): string | null {
+  const cleaned = cleanText(value, { hideNotApplicable: true });
+  if (!cleaned) return null;
+  const match = cleaned.match(/https?:\/\/[^\s"'<>]+/i);
+  if (match) {
+    return cleanWebsite(match[0]);
+  }
+  return cleanWebsite(cleaned);
+}
+
 function cleanProfileData(value: unknown): SchoolProfileData | null {
   const obj = asRecord(value);
   if (!obj) return null;
@@ -251,8 +287,7 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
       cleanText(obj.principal_name, { hideNotApplicable: true }) ?? undefined,
     supervisor_name:
       cleanText(obj.supervisor_name, { hideNotApplicable: true }) ?? undefined,
-    tuition_fee:
-      cleanText(obj.tuition_fee, { hideNotApplicable: true }) ?? undefined,
+    tuition_fee: cleanTuitionFee(obj.tuition_fee) ?? undefined,
     moi: cleanText(obj.moi, { hideNotApplicable: true }) ?? undefined,
     area: cleanText(obj.area, { hideNotApplicable: true }) ?? undefined,
     class_structure:
@@ -285,7 +320,7 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
     summary: cleanText(obj.summary, { hideNotApplicable: true }) ?? undefined,
     curriculum_plan:
       cleanText(obj.curriculum_plan, { hideNotApplicable: true }) ?? undefined,
-    qr_report_url: cleanWebsite(obj.qr_report_url) ?? undefined,
+    qr_report_url: extractUrlFromText(obj.qr_report_url) ?? undefined,
   };
 
   const hasContent = Object.entries(profile).some(([key, val]) => {
@@ -494,9 +529,7 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
       hideNotApplicable: true,
     }),
     tuitionFee:
-      cleanText(row.tuition_fee ?? metadata?.tuition_fee, {
-        hideNotApplicable: true,
-      }) ??
+      cleanTuitionFee(row.tuition_fee ?? metadata?.tuition_fee) ??
       profileData?.tuition_fee ??
       null,
     progressionPrimary: cleanListField(
@@ -1568,3 +1601,167 @@ export async function getSchoolDirectoryStats(): Promise<SchoolDirectoryStats> {
     unavailable: analytics.unavailable,
   };
 }
+
+/**
+ * Fetches up to 3 recent published & visible education news/announcements
+ * from `public.contents` whose title or summary mentions this school's name or aliases.
+ */
+export async function getSchoolRelatedNews(
+  school: SchoolRecord,
+  limit = 3,
+): Promise<ContentCardItem[]> {
+  const supabase = getSchoolsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const terms: string[] = [];
+    const primaryName = sanitizePostgrestKeyword(school.nameZh);
+    if (primaryName.length >= 2) {
+      terms.push(primaryName);
+    }
+
+    for (const alias of school.aliases) {
+      const cleaned = sanitizePostgrestKeyword(alias);
+      // Avoid 1-2 letter English acronyms matching arbitrary words in summaries.
+      const isLatin = /^[a-z0-9\-\s]+$/i.test(cleaned);
+      if (cleaned.length >= (isLatin ? 3 : 2) && !terms.includes(cleaned)) {
+        terms.push(cleaned);
+      }
+      if (terms.length >= 5) break;
+    }
+
+    if (terms.length === 0) return [];
+
+    const orClauses = terms.flatMap((term) => {
+      const pattern = `%${term}%`;
+      return [`title.ilike.${pattern}`, `summary.ilike.${pattern}`];
+    });
+
+    const { data, error } = await supabase
+      .from("contents")
+      .select("id,title,summary,source_name,source_url,created_at")
+      .eq("status", "published")
+      .eq("is_visible", true)
+      .not("title", "ilike", "%MUSE-QA-%")
+      .not("source_name", "ilike", "%測試資料%")
+      .or(orClauses.join(","))
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) {
+      return [];
+    }
+
+    const items: ContentCardItem[] = [];
+    for (const raw of data) {
+      const row = asRecord(raw);
+      if (
+        !row ||
+        typeof row.id !== "string" ||
+        typeof row.title !== "string" ||
+        typeof row.summary !== "string" ||
+        typeof row.source_name !== "string" ||
+        typeof row.created_at !== "string"
+      ) {
+        continue;
+      }
+      const sourceUrl = cleanWebsite(row.source_url);
+      if (!sourceUrl) continue;
+      items.push({
+        id: row.id,
+        title: row.title,
+        summary: row.summary,
+        sourceName: row.source_name,
+        sourceUrl,
+        createdAt: row.created_at,
+      });
+    }
+
+    return items;
+  } catch (err) {
+    console.error("[schools] Related news query failed", err);
+    return [];
+  }
+}
+
+export type SchoolSitemapEntry = {
+  schoolId: string;
+  lastModified: string;
+};
+
+async function fetchSchoolsSitemapEntriesUncached(): Promise<
+  SchoolSitemapEntry[]
+> {
+  const supabase = getSchoolsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const { rows, failed } = await fetchAllPaginatedRows((from, to) =>
+      supabase
+        .from("schools")
+        .select(
+          "school_id,name_zh,address_zh,category,metadata,last_updated,profile_updated_at",
+        )
+        .eq("is_active", true)
+        .neq("edb_reg_no", "0")
+        .order("school_id", { ascending: true })
+        .range(from, to),
+    );
+
+    if (failed) return [];
+
+    const deduped = new Map<string, SchoolSitemapEntry>();
+    const fallbackIso = new Date().toISOString();
+
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      if (!row) continue;
+      const schoolId = cleanText(row.school_id);
+      const nameZh = cleanText(row.name_zh);
+      if (!schoolId || !nameZh) continue;
+
+      const metadata = asRecord(row.metadata);
+      const category = cleanText(row.category);
+      const fullCategory = cleanText(metadata?.full_category);
+      const addressZh = cleanText(row.address_zh);
+      const key = getDedupeKey(
+        schoolId,
+        category,
+        fullCategory,
+        nameZh,
+        addressZh,
+      );
+
+      const updated =
+        cleanText(row.profile_updated_at) ??
+        cleanText(row.last_updated) ??
+        fallbackIso;
+
+      if (!deduped.has(key)) {
+        deduped.set(key, { schoolId, lastModified: updated });
+      }
+    }
+
+    return Array.from(deduped.values());
+  } catch (err) {
+    console.error("[schools] Sitemap entries query failed", err);
+    return [];
+  }
+}
+
+const getCachedSchoolsSitemapEntries = unstable_cache(
+  fetchSchoolsSitemapEntriesUncached,
+  ["hk-schools-sitemap-v1"],
+  { revalidate: 43200 },
+);
+
+export async function getSchoolsSitemapEntries(): Promise<
+  SchoolSitemapEntry[]
+> {
+  try {
+    return await getCachedSchoolsSitemapEntries();
+  } catch {
+    return fetchSchoolsSitemapEntriesUncached();
+  }
+}
+

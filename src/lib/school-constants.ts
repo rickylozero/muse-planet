@@ -109,6 +109,60 @@ export type SchoolSuggestionItem = {
   matchedAlias: string | null;
 };
 
+export type ComparableSchoolItem = {
+  schoolId: string;
+  nameZh: string;
+  nameEn: string | null;
+  stageKey: SchoolRecord["stageKey"];
+  stageLabel: string;
+  gradeSpan: string | null;
+  district: string | null;
+  schoolNet: string | null;
+  financeType: string | null;
+  moi: string | null;
+  tuitionFee: string | null;
+  religion: string | null;
+  gender: string | null;
+  session: string | null;
+  linkedSchools: string[];
+  foundedYear: string | null;
+  sponsoringBody: string | null;
+  addressZh: string | null;
+};
+
+export function toComparableSchool(school: SchoolRecord): ComparableSchoolItem {
+  const linked = Array.from(
+    new Set([
+      ...(school.profileData?.linked_schools?.through_train ?? []),
+      ...(school.profileData?.linked_schools?.direct ?? []),
+      ...(school.profileData?.linked_schools?.nominated ?? []),
+      ...school.progressionPrimary,
+      ...school.progressionSecondary,
+    ]),
+  );
+
+  return {
+    schoolId: school.schoolId,
+    nameZh: school.nameZh,
+    nameEn: school.nameEn,
+    stageKey: school.stageKey,
+    stageLabel: school.stageLabel,
+    gradeSpan: school.gradeSpan,
+    district: school.district,
+    schoolNet: school.schoolNet,
+    financeType: school.financeType,
+    moi: school.moi,
+    tuitionFee: school.tuitionFee,
+    religion: school.religion,
+    gender: school.gender,
+    session: school.session,
+    linkedSchools: linked,
+    foundedYear: school.profileData?.founded_year ?? null,
+    sponsoringBody: school.profileData?.sponsoring_body ?? null,
+    addressZh: school.addressZh,
+  };
+}
+
 export type SchoolNetOption = {
   net: string;
   count: number;

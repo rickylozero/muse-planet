@@ -11,30 +11,38 @@ import {
   Building2,
   CalendarClock,
   CalendarDays,
+  ChevronDown,
   ChevronRight,
   Clock3,
   Compass,
   ExternalLink,
+  FileText,
   Globe,
   GraduationCap,
   HeartHandshake,
+  HelpCircle,
   Landmark,
   Languages,
   Layers,
+  Link2,
   MapPin,
   MapPinned,
   Navigation,
+  Newspaper,
   PhoneCall,
   Quote,
   School,
   Sparkles,
+  Tag,
   UserCheck,
   Users,
   Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { ContentCard } from "@/components/content-card";
 import { CopyAddressButton } from "@/components/copy-address-button";
 import { SchoolCard } from "@/components/school-card";
+import { SchoolCompareButton } from "@/components/school-compare-button";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import {
@@ -45,10 +53,16 @@ import {
   getSchoolNetAreaLabel,
   getStageTone,
   getWebsiteDisplayHost,
+  toComparableSchool,
   type SchoolBadgeTone,
   type SchoolRecord,
 } from "@/lib/school-constants";
-import { getRelatedSchools, getSchoolById } from "@/lib/schools";
+import {
+  getRelatedSchools,
+  getSchoolById,
+  getSchoolRelatedNews,
+} from "@/lib/schools";
+import { getCanonicalSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +70,216 @@ type PageProps = {
   params: Promise<{ id: string }>;
 };
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+type SchoolFaqItem = {
+  question: string;
+  answer: string;
+};
+
+function getMergedLinkedSchools(school: SchoolRecord): {
+  throughTrain: string[];
+  direct: string[];
+  nominated: string[];
+  all: string[];
+} {
+  const throughTrain = Array.from(
+    new Set(school.profileData?.linked_schools?.through_train ?? []),
+  );
+  const direct = Array.from(
+    new Set(school.profileData?.linked_schools?.direct ?? []),
+  );
+  const nominated = Array.from(
+    new Set(school.profileData?.linked_schools?.nominated ?? []),
+  );
+  const fallback = [
+    ...school.progressionPrimary,
+    ...school.progressionSecondary,
+  ].filter(
+    (name) =>
+      !throughTrain.includes(name) &&
+      !direct.includes(name) &&
+      !nominated.includes(name),
+  );
+
+  const all = Array.from(
+    new Set([...throughTrain, ...direct, ...nominated, ...fallback]),
+  );
+
+  return {
+    throughTrain,
+    direct,
+    nominated: Array.from(new Set([...nominated, ...fallback])),
+    all,
+  };
+}
+
+/**
+ * Generates a concise 2–3 sentence factual summary for fast parent scanning
+ * and AI search engine citation (GEO). Uses strictly verified school fields.
+ */
+function buildCoreFactSummary(school: SchoolRecord): string {
+  const profile = school.profileData;
+  const linked = getMergedLinkedSchools(school);
+
+  // Sentence 1: identity, founding year, sponsoring body, district, finance/stage, school net / grade span.
+  const aliasNote =
+    school.aliases.length > 0
+      ? `（簡稱${school.aliases.slice(0, 2).join("／")}）`
+      : "";
+  const foundedNote = profile?.founded_year
+    ? `創校於 ${profile.founded_year} 年，`
+    : "";
+  const sponsorNote = profile?.sponsoring_body
+    ? `由${profile.sponsoring_body}辦學，`
+    : "";
+  const districtText = school.district ? `位於香港${school.district}` : "位於香港";
+  const categoryDescriptor = [
+    school.financeType &&
+    !(school.fullCategory ?? "").includes(school.financeType)
+      ? school.financeType
+      : null,
+    school.fullCategory ?? school.stageLabel,
+  ]
+    .filter(Boolean)
+    .join("");
+  const netOrSpan =
+    school.schoolNet && school.stageKey === "primary"
+      ? `，隸屬小一 ${school.schoolNet} 校網（${getSchoolNetAreaLabel(school.schoolNet)}）`
+      : school.gradeSpan
+        ? `，提供${school.gradeSpan}特殊教育課程`
+        : "";
+
+  const sentence1 = `${school.nameZh}${aliasNote}${foundedNote}${sponsorNote}是一所${districtText}的${categoryDescriptor}${netOrSpan}。`;
+
+  // Sentence 2: MOI, gender/session, religion, tuition / scheme.
+  const traits: string[] = [];
+  if (school.moi) traits.push(`主要教學語言為${school.moi}`);
+  if (school.gender) {
+    traits.push(
+      school.gender === "男女" ? "招收男女學生" : `屬${school.gender}校`,
+    );
+  }
+  if (school.session) traits.push(`設有${school.session}制`);
+  if (school.religion) traits.push(`宗教背景為${school.religion}`);
+  if (profile?.join_kg_scheme === "有參加") {
+    traits.push("已參加教育局幼稚園教育計劃");
+  }
+  if (school.tuitionFee) {
+    traits.push(`參考學費為${school.tuitionFee}`);
+  } else if (school.financeType === "官立" || school.financeType === "資助") {
+    traits.push("屬政府資助免費教育");
+  }
+  const sentence2 = traits.length > 0 ? `學校${traits.join("，")}。` : "";
+
+  // Sentence 3: progression links or campus/staff scale.
+  const sentence3Parts: string[] = [];
+  if (linked.throughTrain.length > 0) {
+    sentence3Parts.push(`一條龍銜接${linked.throughTrain.join("、")}`);
+  }
+  if (linked.direct.length > 0) {
+    sentence3Parts.push(`直屬學校為${linked.direct.join("、")}`);
+  }
+  if (linked.nominated.length > 0) {
+    sentence3Parts.push(`聯繫學校包括${linked.nominated.slice(0, 3).join("、")}`);
+  }
+  if (sentence3Parts.length === 0) {
+    const scaleParts: string[] = [];
+    if (profile?.total_classes) scaleParts.push(`全校共 ${profile.total_classes} 班`);
+    if (profile?.classrooms) scaleParts.push(`設有 ${profile.classrooms} 間課室`);
+    if (profile?.teacher_count) scaleParts.push(`教學團隊約 ${profile.teacher_count} 人`);
+    if (scaleParts.length > 0) {
+      sentence3Parts.push(scaleParts.join("，"));
+    }
+  }
+  const sentence3 =
+    sentence3Parts.length > 0 ? `在升學與校園配置方面，${sentence3Parts.join("，")}。` : "";
+
+  return [sentence1, sentence2, sentence3].filter(Boolean).join("");
+}
+
+function buildSchoolFaqs(school: SchoolRecord): SchoolFaqItem[] {
+  const profile = school.profileData;
+  const linked = getMergedLinkedSchools(school);
+  const faqs: SchoolFaqItem[] = [];
+
+  // Q1: District, school net, and address
+  if (school.district || school.addressZh) {
+    const netDetail =
+      school.schoolNet && school.stageKey === "primary"
+        ? `屬於小一 ${school.schoolNet} 校網（涵蓋${getSchoolNetAreaLabel(school.schoolNet)}），`
+        : "";
+    const addrDetail = school.addressZh
+      ? `詳細地址為${school.addressZh}${school.addressEn ? `（${school.addressEn}）` : ""}。`
+      : "。";
+    faqs.push({
+      question: `${school.nameZh}屬於哪個地區及校網？地址在哪裡？`,
+      answer: `${school.nameZh}位於香港${school.district ?? ""}，${netDetail}${addrDetail}`,
+    });
+  }
+
+  // Q2: Finance type & tuition fee
+  if (school.financeType || school.tuitionFee || profile?.join_kg_scheme) {
+    const financeDesc = school.financeType
+      ? `屬${school.financeType}${school.stageLabel}`
+      : `屬${school.stageLabel}`;
+    let feeDesc = "";
+    if (school.tuitionFee) {
+      feeDesc = `，參考全年學費為${school.tuitionFee}（實際收費以校方及教育局最新公布為準）`;
+    } else if (profile?.join_kg_scheme === "有參加") {
+      feeDesc = "，已參加教育局「幼稚園教育計劃」，合資格學童可享政府學費資助";
+    } else if (
+      school.financeType === "官立" ||
+      school.financeType === "資助"
+    ) {
+      feeDesc = "，提供政府資助免費教育，無須繳交學費";
+    }
+    faqs.push({
+      question: `${school.nameZh}是甚麼資助類別？學費是多少？`,
+      answer: `${school.nameZh}${financeDesc}${feeDesc}。`,
+    });
+  }
+
+  // Q3: MOI, religion, gender, progression / grade span
+  const academicParts: string[] = [];
+  if (school.moi) academicParts.push(`主要教學語言為${school.moi}`);
+  if (school.gender) {
+    academicParts.push(
+      `學生性別為${school.gender === "男女" ? "男女校" : `${school.gender}校`}`,
+    );
+  }
+  if (school.religion) academicParts.push(`宗教背景為${school.religion}`);
+  if (school.gradeSpan) academicParts.push(`收生年級範圍涵蓋${school.gradeSpan}`);
+  if (linked.all.length > 0) {
+    academicParts.push(`升學聯繫學校包括${linked.all.join("、")}`);
+  }
+  if (academicParts.length > 0) {
+    faqs.push({
+      question: `${school.nameZh}的教學語言、宗教背景及升學聯繫如何？`,
+      answer: `${school.nameZh}${academicParts.join("，")}。`,
+    });
+  }
+
+  // Q4: Sponsoring body, founding year, contact
+  const adminParts: string[] = [];
+  if (profile?.founded_year) adminParts.push(`創校於 ${profile.founded_year} 年`);
+  if (profile?.sponsoring_body) adminParts.push(`辦學團體為${profile.sponsoring_body}`);
+  if (school.principalName) adminParts.push(`現任校長為${school.principalName}`);
+  if (school.phone) adminParts.push(`聯絡電話為 ${formatHkPhone(school.phone)}`);
+  if (school.website) {
+    adminParts.push(`官方網站為 ${getWebsiteDisplayHost(school.website)}`);
+  }
+  if (adminParts.length > 0) {
+    faqs.push({
+      question: `${school.nameZh}的辦學背景及聯絡方法為何？`,
+      answer: `${school.nameZh}${adminParts.join("，")}。`,
+    });
+  }
+
+  return faqs.slice(0, 4);
+}
+
+export async function generateMetadata({
+  params,
+}: PageProps): Promise<Metadata> {
   const { id } = await params;
   const school = await getSchoolById(id);
 
@@ -67,33 +290,49 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     };
   }
 
-  const descriptorParts = [
-    school.district,
-    school.fullCategory ?? school.stageLabel,
-    school.financeType &&
-    !(school.fullCategory ?? "").includes(school.financeType)
-      ? school.financeType
-      : null,
-  ].filter(Boolean);
+  const aliasHint =
+    school.aliases.length > 0
+      ? `（${school.aliases.slice(0, 2).join("／")}）`
+      : "";
+  const locHint =
+    school.schoolNet && school.stageKey === "primary"
+      ? `${school.district ?? ""}${school.schoolNet}校網`
+      : (school.district ?? "");
+  const titleText = locHint
+    ? `${school.nameZh}${aliasHint}｜${locHint}｜全港學校資訊｜沐智星球`
+    : `${school.nameZh}${aliasHint}｜全港學校資訊｜沐智星球`;
 
-  const descriptionParts = [
-    `${school.nameZh}${school.nameEn ? ` (${school.nameEn})` : ""}`,
-    descriptorParts.length > 0 ? `屬${descriptorParts.join("・")}` : null,
-    school.addressZh ? `地址：${school.addressZh}` : null,
-    school.phone ? `電話：${formatHkPhone(school.phone)}` : null,
-    "在沐智星球查閱互動地圖、校網分區、聯絡方式及同區學校比較。",
-  ].filter(Boolean);
+  const description = buildCoreFactSummary(school);
+
+  const keywords = [
+    school.nameZh,
+    ...(school.nameEn ? [school.nameEn] : []),
+    ...school.aliases,
+    ...(school.district ? [school.district, `${school.district}${school.stageLabel}`] : []),
+    ...(school.schoolNet && school.stageKey === "primary"
+      ? [`${school.schoolNet}校網`, `小一${school.schoolNet}網`]
+      : []),
+    ...(school.financeType ? [school.financeType] : []),
+    "香港學校",
+    "沐智星球",
+  ];
 
   return {
-    title: {
-      absolute: `${school.nameZh}｜全港學校資訊｜沐智星球`,
-    },
-    description: descriptionParts.join("。"),
+    title: { absolute: titleText },
+    description,
+    keywords,
     alternates: { canonical: `/schools/${school.schoolId}` },
     openGraph: {
-      title: `${school.nameZh}｜全港學校資訊｜沐智星球`,
-      description: descriptionParts.join("。"),
+      type: "article",
+      locale: "zh_HK",
+      title: titleText,
+      description,
       url: `/schools/${school.schoolId}`,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: titleText,
+      description,
     },
   };
 }
@@ -121,15 +360,16 @@ function buildStatMetrics(school: SchoolRecord): StatMetricCard[] {
     });
   }
 
-  if (school.district || school.schoolNet) {
+  if (school.district || (school.schoolNet && school.stageKey === "primary")) {
+    const showNet = Boolean(school.schoolNet && school.stageKey === "primary");
     cards.push({
       key: "district",
-      label: school.schoolNet ? "所屬分區／校網" : "所屬分區",
-      value: school.schoolNet
+      label: showNet ? "所屬分區／校網" : "所屬分區",
+      value: showNet
         ? `${school.district ?? "香港"} · ${school.schoolNet} 網`
         : (school.district ?? "香港"),
-      sublabel: school.schoolNet
-        ? getSchoolNetAreaLabel(school.schoolNet)
+      sublabel: showNet
+        ? getSchoolNetAreaLabel(school.schoolNet!)
         : "香港十八區行政分區",
       icon: MapPinned,
       tone: "sage",
@@ -141,7 +381,7 @@ function buildStatMetrics(school: SchoolRecord): StatMetricCard[] {
       key: "gradeSpan",
       label: "收生年級範圍",
       value: school.gradeSpan,
-      sublabel: "涵蓋小學及中學階段特殊教育",
+      sublabel: "涵蓋特殊教育年級",
       icon: GraduationCap,
       tone: "terracotta",
     });
@@ -195,7 +435,14 @@ function buildStatMetrics(school: SchoolRecord): StatMetricCard[] {
     });
   }
 
-  if (cards.length < 4 && school.religion && !cards.some((c) => c.key === "religion" || c.sublabel?.includes(school.religion!))) {
+  if (
+    cards.length < 4 &&
+    school.religion &&
+    !cards.some(
+      (c) =>
+        c.key === "religion" || c.sublabel?.includes(school.religion ?? ""),
+    )
+  ) {
     cards.push({
       key: "religion",
       label: "宗教背景",
@@ -216,11 +463,20 @@ export default async function SchoolDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const relatedSchools = await getRelatedSchools(school, 4);
+  const [relatedSchools, relatedNews] = await Promise.all([
+    getRelatedSchools(school, 4),
+    getSchoolRelatedNews(school, 3),
+  ]);
+
   const stageTone = getStageTone(school.stageKey);
   const financeTone = getFinanceTone(school.financeType);
   const statMetrics = buildStatMetrics(school);
   const updatedLabel = formatSchoolUpdatedDate(school.lastUpdated);
+  const coreSummary = buildCoreFactSummary(school);
+  const faqs = buildSchoolFaqs(school);
+  const linked = getMergedLinkedSchools(school);
+  const comparable = toComparableSchool(school);
+  const profile = school.profileData;
 
   const hasMap = Boolean(
     school.coordinates || school.addressZh || school.addressEn,
@@ -240,8 +496,9 @@ export default async function SchoolDetailPage({ params }: PageProps) {
     .join("\n");
 
   const hasProgressionSection = Boolean(
-    school.progressionPrimary.length > 0 ||
-      school.progressionSecondary.length > 0 ||
+    linked.throughTrain.length > 0 ||
+      linked.direct.length > 0 ||
+      linked.nominated.length > 0 ||
       school.progressionUni.length > 0 ||
       school.appEndDate,
   );
@@ -250,6 +507,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
     key: string;
     label: string;
     tone: SchoolBadgeTone;
+    href?: string;
   }> = [
     {
       key: "stage",
@@ -281,6 +539,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             key: "district",
             label: school.district,
             tone: "sage" as const,
+            href: `/schools?district=${encodeURIComponent(school.district)}`,
           },
         ]
       : []),
@@ -288,8 +547,9 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       ? [
           {
             key: "schoolNet",
-            label: `校網 ${school.schoolNet}`,
+            label: `小一 ${school.schoolNet} 校網`,
             tone: "apricot" as const,
+            href: `/schools?category=primary&schoolNet=${encodeURIComponent(school.schoolNet)}`,
           },
         ]
       : []),
@@ -349,23 +609,93 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       : []),
   ];
 
-  const jsonLd = {
+  // Build Official Profile Facts grid items (only non-null values)
+  const profileFacts: Array<{ label: string; value: string }> = profile
+    ? [
+        ...(profile.founded_year
+          ? [{ label: "創校年份", value: `${profile.founded_year} 年` }]
+          : []),
+        ...(profile.sponsoring_body
+          ? [{ label: "辦學團體", value: profile.sponsoring_body }]
+          : []),
+        ...(profile.supervisor_name
+          ? [{ label: "校監／校管會主席", value: profile.supervisor_name }]
+          : []),
+        ...(profile.kg_type
+          ? [
+              {
+                label: "辦學模式",
+                value: `${profile.kg_type}${profile.join_kg_scheme === "有參加" ? "（參加幼稚園教育計劃）" : ""}`,
+              },
+            ]
+          : []),
+        ...(school.religion
+          ? [{ label: "宗教背景", value: school.religion }]
+          : []),
+        ...(profile.moi ? [{ label: "教學語言", value: profile.moi }] : []),
+        ...(profile.curriculum_type
+          ? [{ label: "課程類別", value: profile.curriculum_type }]
+          : []),
+        ...(profile.area ? [{ label: "校園佔地面積", value: profile.area }] : []),
+        ...(profile.total_classes || profile.class_structure
+          ? [
+              {
+                label: "班級結構",
+                value: profile.total_classes
+                  ? `全校共 ${profile.total_classes} 班`
+                  : (profile.class_structure ?? ""),
+              },
+            ]
+          : []),
+        ...(profile.classrooms
+          ? [{ label: "課室數目", value: `${profile.classrooms} 間` }]
+          : []),
+        ...(profile.capacity
+          ? [{ label: "課室總容額", value: `${profile.capacity} 人` }]
+          : []),
+        ...(profile.teacher_count
+          ? [{ label: "教學人員總數", value: `${profile.teacher_count} 人` }]
+          : []),
+        ...(profile.teacher_ratio
+          ? [{ label: "師生比例", value: profile.teacher_ratio }]
+          : []),
+      ]
+    : [];
+
+  // Build Dual JSON-LD (School/EducationalOrganization + FAQPage)
+  const siteOrigin = (
+    getCanonicalSiteUrl() ?? new URL("https://www.muse-planet.com")
+  ).origin;
+  const pageUrl = `${siteOrigin}/schools/${school.schoolId}`;
+
+  const alternateNames = Array.from(
+    new Set([
+      ...(school.nameEn ? [school.nameEn] : []),
+      ...school.aliases,
+    ]),
+  );
+
+  const schoolJsonLd = {
     "@context": "https://schema.org",
-    "@type": "School",
+    "@type": ["School", "EducationalOrganization"],
     name: school.nameZh,
-    ...(school.nameEn ? { alternateName: school.nameEn } : {}),
+    ...(alternateNames.length > 0 ? { alternateName: alternateNames } : {}),
+    description: coreSummary,
+    url: pageUrl,
+    ...(school.website ? { sameAs: [school.website] } : {}),
+    ...(profile?.founded_year ? { foundingDate: profile.founded_year } : {}),
     ...(school.addressZh
       ? {
           address: {
             "@type": "PostalAddress",
             streetAddress: school.addressZh,
             addressLocality: school.district ?? "香港",
+            addressRegion: "Hong Kong",
             addressCountry: "HK",
           },
         }
       : {}),
     ...(school.phone ? { telephone: `+852-${school.phone}` } : {}),
-    ...(school.website ? { url: school.website } : {}),
     ...(school.coordinates
       ? {
           geo: {
@@ -377,6 +707,22 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       : {}),
   };
 
+  const faqJsonLd =
+    faqs.length > 0
+      ? {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: faqs.map((item) => ({
+            "@type": "Question",
+            name: item.question,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: item.answer,
+            },
+          })),
+        }
+      : null;
+
   return (
     <div className="site-frame">
       <SiteHeader />
@@ -384,8 +730,14 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       <main className="school-detail-main">
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(schoolJsonLd) }}
         />
+        {faqJsonLd ? (
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+          />
+        ) : null}
 
         {/* Breadcrumb & Top Hero */}
         <section className="page-shell school-detail-top">
@@ -420,12 +772,16 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                 <School size={14} strokeWidth={2} aria-hidden="true" />
                 <span>香港學校官方檔案</span>
               </span>
-              {school.edbRegNo ? (
-                <span className="school-edb-chip">
-                  <BadgeCheck size={14} strokeWidth={2} aria-hidden="true" />
-                  <span>EDB 註冊編號：{school.edbRegNo}</span>
-                </span>
-              ) : null}
+
+              <div className="school-hero-top-actions">
+                {school.edbRegNo ? (
+                  <span className="school-edb-chip">
+                    <BadgeCheck size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>EDB 編號：{school.edbRegNo}</span>
+                  </span>
+                ) : null}
+                <SchoolCompareButton school={comparable} variant="hero" />
+              </div>
             </div>
 
             <h1 className="school-detail-title">{school.nameZh}</h1>
@@ -435,15 +791,46 @@ export default async function SchoolDetailPage({ params }: PageProps) {
               </p>
             ) : null}
 
+            {school.aliases.length > 0 ? (
+              <div className="school-aliases-row" aria-label="常見學校簡稱">
+                <Tag size={13} strokeWidth={2} aria-hidden="true" />
+                <span>常見簡稱：</span>
+                {school.aliases.map((alias) => (
+                  <span key={alias} className="schools-alias-pill">
+                    {alias}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
             <div className="school-hero-badges" aria-label="學校屬性標籤">
-              {heroBadges.map((badge) => (
-                <span
-                  key={badge.key}
-                  className={`school-badge school-badge--lg school-badge--${badge.tone}`}
-                >
-                  {badge.label}
-                </span>
-              ))}
+              {heroBadges.map((badge) =>
+                badge.href ? (
+                  <Link
+                    key={badge.key}
+                    href={badge.href}
+                    className={`school-badge school-badge--lg school-badge--interactive school-badge--${badge.tone}`}
+                  >
+                    {badge.label}
+                  </Link>
+                ) : (
+                  <span
+                    key={badge.key}
+                    className={`school-badge school-badge--lg school-badge--${badge.tone}`}
+                  >
+                    {badge.label}
+                  </span>
+                ),
+              )}
+            </div>
+
+            {/* Structured Core Fact Summary for Parents & AI Citation (GEO) */}
+            <div className="school-fact-summary" aria-label="學校核心事實摘要">
+              <span className="school-fact-summary-label">
+                <Sparkles size={13} strokeWidth={2.1} aria-hidden="true" />
+                <span>學校核心摘要</span>
+              </span>
+              <p>{coreSummary}</p>
             </div>
           </header>
         </section>
@@ -454,10 +841,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             className="page-shell school-stats-section"
             aria-label="學校核心指標"
           >
-            <div
-              className="school-stat-grid"
-              data-count={statMetrics.length}
-            >
+            <div className="school-stat-grid" data-count={statMetrics.length}>
               {statMetrics.map((metric) => {
                 const Icon = metric.icon;
                 return (
@@ -472,12 +856,270 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                       <p className="school-stat-label">{metric.label}</p>
                       <p className="school-stat-value">{metric.value}</p>
                       {metric.sublabel ? (
-                        <p className="school-stat-sublabel">{metric.sublabel}</p>
+                        <p className="school-stat-sublabel">
+                          {metric.sublabel}
+                        </p>
                       ) : null}
                     </div>
                   </div>
                 );
               })}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Official EDB Profile Data Visual Showcase */}
+        {profile ? (
+          <section
+            className="page-shell school-detail-section"
+            aria-labelledby="school-official-profile-heading"
+          >
+            <div className="school-section-header">
+              <span
+                className="school-section-icon school-section-icon--sage"
+                aria-hidden="true"
+              >
+                <BookOpenText size={18} strokeWidth={2} />
+              </span>
+              <div>
+                <p className="school-section-kicker">
+                  OFFICIAL EDB SCHOOL PROFILE
+                  {profile.source ? ` · ${profile.source}` : ""}
+                </p>
+                <h2 id="school-official-profile-heading">教育局官方學校概覽</h2>
+              </div>
+            </div>
+
+            <div className="school-profile-card">
+              {profileFacts.length > 0 ? (
+                <div className="school-profile-meta-grid">
+                  {profileFacts.map((fact) => (
+                    <div className="school-profile-fact" key={fact.label}>
+                      <span className="school-field-caption">{fact.label}</span>
+                      <strong>{fact.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {profile.tuition_fee ? (
+                <div className="school-profile-tuition">
+                  <span className="school-stat-icon school-stat-icon--apricot" aria-hidden="true">
+                    <Wallet size={19} strokeWidth={2} />
+                  </span>
+                  <div>
+                    <span className="school-field-caption">全年學費明細參考</span>
+                    <strong>{profile.tuition_fee}</strong>
+                    {profile.join_kg_scheme === "有參加" ? (
+                      <p>本校已參加教育局幼稚園教育計劃，扣減政府資助後學費以校方最新收費證明書為準。</p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {profile.motto ? (
+                <div className="school-profile-motto">
+                  <Quote size={17} strokeWidth={2} aria-hidden="true" />
+                  <div>
+                    <span className="school-field-caption">校訓</span>
+                    <p>{profile.motto}</p>
+                  </div>
+                </div>
+              ) : null}
+
+              {profile.summary ? (
+                <div className="school-profile-block">
+                  <h3>辦學宗旨與學校特色</h3>
+                  <p>{profile.summary}</p>
+                </div>
+              ) : null}
+
+              {profile.curriculum_plan ? (
+                <div className="school-profile-block">
+                  <h3>課程規劃與教學特色</h3>
+                  <p>{profile.curriculum_plan}</p>
+                </div>
+              ) : null}
+
+              {profile.facilities && profile.facilities.length > 0 ? (
+                <div className="school-profile-block">
+                  <h3>
+                    <Layers size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>主要校園設施</span>
+                  </h3>
+                  <div className="school-progression-tags">
+                    {profile.facilities.map((facility) => (
+                      <span
+                        key={facility}
+                        className="school-badge school-badge--lg school-badge--neutral"
+                      >
+                        {facility}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {profile.special_rooms ? (
+                <div className="school-profile-block">
+                  <h3>特別室及學習空間</h3>
+                  <p>{profile.special_rooms}</p>
+                </div>
+              ) : null}
+
+              {profile.source_url || profile.qr_report_url ? (
+                <div className="school-profile-footer">
+                  <span>
+                    資料來源：香港教育局／家校會官方學校概覽
+                    {school.profileUpdatedAt
+                      ? `（同步於 ${formatSchoolUpdatedDate(school.profileUpdatedAt) ?? ""}）`
+                      : ""}
+                  </span>
+                  <div className="school-profile-footer-links">
+                    {profile.qr_report_url ? (
+                      <a
+                        href={profile.qr_report_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="school-tile-action school-tile-action--accent"
+                      >
+                        <FileText size={13} strokeWidth={2} aria-hidden="true" />
+                        <span>質素評核報告 PDF</span>
+                      </a>
+                    ) : null}
+                    {profile.source_url ? (
+                      <a
+                        href={profile.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="school-tile-action"
+                      >
+                        <span>查看官方概覽原文</span>
+                        <ExternalLink size={13} strokeWidth={2} aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Conditional Progression / Admissions Section */}
+        {hasProgressionSection ? (
+          <section
+            className="page-shell school-detail-section"
+            aria-labelledby="school-progression-heading"
+          >
+            <div className="school-section-header">
+              <span
+                className="school-section-icon school-section-icon--ocean"
+                aria-hidden="true"
+              >
+                <Link2 size={18} strokeWidth={2} />
+              </span>
+              <div>
+                <p className="school-section-kicker">
+                  PROGRESSION &amp; LINKED SCHOOLS
+                </p>
+                <h2 id="school-progression-heading">一條龍／直屬／聯繫與升學資訊</h2>
+              </div>
+            </div>
+
+            <div className="school-progression-grid">
+              {school.appEndDate ? (
+                <div className="school-progression-card school-progression-card--deadline">
+                  <div className="school-progression-head">
+                    <CalendarDays size={17} strokeWidth={2} aria-hidden="true" />
+                    <h3>報名截止日期</h3>
+                  </div>
+                  <p className="school-deadline-value">{school.appEndDate}</p>
+                  {school.admissionStatus ? (
+                    <span className="school-badge school-badge--terracotta">
+                      {school.admissionStatus}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {linked.throughTrain.length > 0 ? (
+                <div className="school-progression-card">
+                  <div className="school-progression-head">
+                    <Link2 size={17} strokeWidth={2} aria-hidden="true" />
+                    <h3>一條龍學校</h3>
+                  </div>
+                  <div className="school-progression-tags">
+                    {linked.throughTrain.map((item) => (
+                      <Link
+                        href={`/schools?q=${encodeURIComponent(item)}`}
+                        className="school-badge school-badge--lg school-badge--interactive school-badge--sage"
+                        key={item}
+                      >
+                        {item}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {linked.direct.length > 0 ? (
+                <div className="school-progression-card">
+                  <div className="school-progression-head">
+                    <HeartHandshake size={17} strokeWidth={2} aria-hidden="true" />
+                    <h3>直屬學校</h3>
+                  </div>
+                  <div className="school-progression-tags">
+                    {linked.direct.map((item) => (
+                      <Link
+                        href={`/schools?q=${encodeURIComponent(item)}`}
+                        className="school-badge school-badge--lg school-badge--interactive school-badge--ocean"
+                        key={item}
+                      >
+                        {item}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {linked.nominated.length > 0 ? (
+                <div className="school-progression-card">
+                  <div className="school-progression-head">
+                    <GraduationCap size={17} strokeWidth={2} aria-hidden="true" />
+                    <h3>聯繫學校</h3>
+                  </div>
+                  <div className="school-progression-tags">
+                    {linked.nominated.map((item) => (
+                      <Link
+                        href={`/schools?q=${encodeURIComponent(item)}`}
+                        className="school-badge school-badge--lg school-badge--interactive school-badge--apricot"
+                        key={item}
+                      >
+                        {item}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {school.progressionUni.length > 0 ? (
+                <div className="school-progression-card">
+                  <div className="school-progression-head">
+                    <Award size={17} strokeWidth={2} aria-hidden="true" />
+                    <h3>升大及升學表現</h3>
+                  </div>
+                  <div className="school-progression-tags">
+                    {school.progressionUni.map((item) => (
+                      <span
+                        className="school-badge school-badge--lg school-badge--indigo"
+                        key={item}
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -577,7 +1219,9 @@ export default async function SchoolDetailPage({ params }: PageProps) {
               <Building2 size={18} strokeWidth={2} />
             </span>
             <div>
-              <p className="school-section-kicker">CONTACT &amp; ADMINISTRATION</p>
+              <p className="school-section-kicker">
+                CONTACT &amp; ADMINISTRATION
+              </p>
               <h2 id="school-contact-heading">聯絡與行政資訊</h2>
             </div>
           </div>
@@ -620,7 +1264,10 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                   </span>
                   <div className="school-contact-url-wrap">
                     <p className="school-field-caption">學校官方網站</p>
-                    <p className="school-contact-value school-contact-host" lang="en">
+                    <p
+                      className="school-contact-value school-contact-host"
+                      lang="en"
+                    >
                       {getWebsiteDisplayHost(school.website)}
                     </p>
                   </div>
@@ -678,252 +1325,82 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           </div>
         </section>
 
-        {/* Official EDB Profile Data Section (Populated by PSP/SSP/KGP Sync) */}
-        {school.profileData ? (
+        {/* Exclusive Linked Education News & Announcements */}
+        {relatedNews.length > 0 ? (
           <section
             className="page-shell school-detail-section"
-            aria-labelledby="school-official-profile-heading"
+            aria-labelledby="school-news-heading"
           >
             <div className="school-section-header">
               <span
-                className="school-section-icon school-section-icon--sage"
+                className="school-section-icon school-section-icon--apricot"
                 aria-hidden="true"
               >
-                <BookOpenText size={18} strokeWidth={2} />
+                <Newspaper size={18} strokeWidth={2} />
               </span>
               <div>
                 <p className="school-section-kicker">
-                  OFFICIAL EDB SCHOOL PROFILE
-                  {school.profileData.source
-                    ? ` · ${school.profileData.source}`
-                    : ""}
+                  RELATED EDUCATION NEWS &amp; UPDATES
                 </p>
-                <h2 id="school-official-profile-heading">教育局官方學校概覽</h2>
+                <h2 id="school-news-heading">相關教育新聞與公告</h2>
               </div>
             </div>
 
-            <div className="school-profile-card">
-              <div className="school-profile-meta-grid">
-                {school.profileData.founded_year ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">創校年份</span>
-                    <strong>{school.profileData.founded_year} 年</strong>
-                  </div>
-                ) : null}
-                {school.profileData.sponsoring_body ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">辦學團體</span>
-                    <strong>{school.profileData.sponsoring_body}</strong>
-                  </div>
-                ) : null}
-                {school.profileData.kg_type ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">學校類別</span>
-                    <strong>
-                      {school.profileData.kg_type}
-                      {school.profileData.join_kg_scheme === "有參加"
-                        ? "（參加幼稚園教育計劃）"
-                        : ""}
-                    </strong>
-                  </div>
-                ) : null}
-                {school.profileData.area ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">學校佔地面積</span>
-                    <strong>{school.profileData.area}</strong>
-                  </div>
-                ) : null}
-                {school.profileData.total_classes ||
-                school.profileData.class_structure ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">班級規模</span>
-                    <strong>
-                      {school.profileData.total_classes
-                        ? `共 ${school.profileData.total_classes} 班`
-                        : school.profileData.class_structure}
-                    </strong>
-                  </div>
-                ) : null}
-                {school.profileData.classrooms ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">註冊課室數目</span>
-                    <strong>{school.profileData.classrooms} 間</strong>
-                  </div>
-                ) : null}
-                {school.profileData.teacher_count ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">教學人員總數</span>
-                    <strong>{school.profileData.teacher_count} 人</strong>
-                  </div>
-                ) : null}
-                {school.profileData.teacher_ratio ? (
-                  <div className="school-profile-fact">
-                    <span className="school-field-caption">師生比例</span>
-                    <strong>{school.profileData.teacher_ratio}</strong>
-                  </div>
-                ) : null}
-              </div>
-
-              {school.profileData.motto ? (
-                <div className="school-profile-motto">
-                  <Quote size={17} strokeWidth={2} aria-hidden="true" />
-                  <div>
-                    <span className="school-field-caption">校訓</span>
-                    <p>{school.profileData.motto}</p>
-                  </div>
-                </div>
-              ) : null}
-
-              {school.profileData.summary ? (
-                <div className="school-profile-block">
-                  <h3>辦學宗旨與學校簡介</h3>
-                  <p>{school.profileData.summary}</p>
-                </div>
-              ) : null}
-
-              {school.profileData.facilities &&
-              school.profileData.facilities.length > 0 ? (
-                <div className="school-profile-block">
-                  <h3>
-                    <Layers size={15} strokeWidth={2} aria-hidden="true" />
-                    <span>校園設施</span>
-                  </h3>
-                  <div className="school-progression-tags">
-                    {school.profileData.facilities.map((facility) => (
-                      <span
-                        key={facility}
-                        className="school-badge school-badge--lg school-badge--neutral"
-                      >
-                        {facility}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {school.profileData.special_rooms ? (
-                <div className="school-profile-block">
-                  <h3>特別室及學習空間</h3>
-                  <p>{school.profileData.special_rooms}</p>
-                </div>
-              ) : null}
-
-              {school.profileData.source_url ? (
-                <div className="school-profile-footer">
-                  <span>
-                    資料來源：香港教育局／家校會官方學校概覽
-                    {school.profileUpdatedAt
-                      ? `（同步於 ${formatSchoolUpdatedDate(school.profileUpdatedAt) ?? ""}）`
-                      : ""}
-                  </span>
-                  <a
-                    href={school.profileData.source_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="school-tile-action"
-                  >
-                    <span>查看官方概覽原文</span>
-                    <ExternalLink size={13} strokeWidth={2} aria-hidden="true" />
-                  </a>
-                </div>
-              ) : null}
+            <div className="content-card-list">
+              {relatedNews.map((item) => (
+                <ContentCard
+                  key={item.id}
+                  item={item}
+                  label="相關新聞"
+                  inPageModal
+                />
+              ))}
             </div>
           </section>
         ) : null}
 
-        {/* Conditional Progression / Admissions Section */}
-        {hasProgressionSection ? (
+        {/* Visible FAQ Section matching FAQPage JSON-LD (SEO + GEO) */}
+        {faqs.length > 0 ? (
           <section
             className="page-shell school-detail-section"
-            aria-labelledby="school-progression-heading"
+            aria-labelledby="school-faq-heading"
           >
             <div className="school-section-header">
               <span
                 className="school-section-icon school-section-icon--ocean"
                 aria-hidden="true"
               >
-                <GraduationCap size={18} strokeWidth={2} />
+                <HelpCircle size={18} strokeWidth={2} />
               </span>
               <div>
                 <p className="school-section-kicker">
-                  PROGRESSION &amp; ADMISSIONS
+                  FREQUENTLY ASKED QUESTIONS
                 </p>
-                <h2 id="school-progression-heading">升學聯繫與招生資訊</h2>
+                <h2 id="school-faq-heading">
+                  關於{school.nameZh}的家長常見問題
+                </h2>
               </div>
             </div>
 
-            <div className="school-progression-grid">
-              {school.appEndDate ? (
-                <div className="school-progression-card school-progression-card--deadline">
-                  <div className="school-progression-head">
-                    <CalendarDays size={17} strokeWidth={2} aria-hidden="true" />
-                    <h3>報名截止日期</h3>
-                  </div>
-                  <p className="school-deadline-value">{school.appEndDate}</p>
-                  {school.admissionStatus ? (
-                    <span className="school-badge school-badge--terracotta">
-                      {school.admissionStatus}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {school.progressionPrimary.length > 0 ? (
-                <div className="school-progression-card">
-                  <div className="school-progression-head">
-                    <HeartHandshake size={17} strokeWidth={2} aria-hidden="true" />
-                    <h3>聯繫／一條龍小學</h3>
-                  </div>
-                  <div className="school-progression-tags">
-                    {school.progressionPrimary.map((item) => (
-                      <span
-                        className="school-badge school-badge--lg school-badge--sage"
-                        key={item}
-                      >
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {school.progressionSecondary.length > 0 ? (
-                <div className="school-progression-card">
-                  <div className="school-progression-head">
-                    <GraduationCap size={17} strokeWidth={2} aria-hidden="true" />
-                    <h3>聯繫／直屬中學</h3>
-                  </div>
-                  <div className="school-progression-tags">
-                    {school.progressionSecondary.map((item) => (
-                      <span
-                        className="school-badge school-badge--lg school-badge--ocean"
-                        key={item}
-                      >
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {school.progressionUni.length > 0 ? (
-                <div className="school-progression-card">
-                  <div className="school-progression-head">
-                    <Award size={17} strokeWidth={2} aria-hidden="true" />
-                    <h3>升大及升學表現</h3>
-                  </div>
-                  <div className="school-progression-tags">
-                    {school.progressionUni.map((item) => (
-                      <span
-                        className="school-badge school-badge--lg school-badge--apricot"
-                        key={item}
-                      >
-                        {item}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+            <div className="school-faq-list">
+              {faqs.map((faq, idx) => (
+                <details
+                  key={faq.question}
+                  className="school-faq-item"
+                  open={idx === 0}
+                >
+                  <summary className="school-faq-question">
+                    <span>{faq.question}</span>
+                    <ChevronDown
+                      size={16}
+                      strokeWidth={2}
+                      className="school-faq-chevron"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <p className="school-faq-answer">{faq.answer}</p>
+                </details>
+              ))}
             </div>
           </section>
         ) : null}

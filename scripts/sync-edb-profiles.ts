@@ -419,7 +419,11 @@ function parseChscDetailPage(
   const supervisorName = findMapValue(kv, ["校監／", "校監/"]);
   const moi = findMapValue(kv, ["教學語言"]);
   const area = findMapValue(kv, ["學校佔地面積"]);
-  const tuitionFee = findMapValue(kv, ["學費"]);
+  const rawTuitionFee = findMapValue(kv, ["學費"]);
+  const tuitionFee =
+    rawTuitionFee && !/^(?:堂費|學費)\s*[（(]?\s*\$?\s*[)）]?$/.test(rawTuitionFee)
+      ? rawTuitionFee
+      : undefined;
   const teacherCount = findMapValue(kv, ["全校教師總人數"]);
   const classrooms = findMapValue(kv, ["課室數目"]);
   const totalClasses = findMapValue(kv, ["總數"]);

@@ -10,10 +10,12 @@ import {
   Phone,
   School,
 } from "lucide-react";
+import { SchoolCompareButton } from "@/components/school-compare-button";
 import {
   formatHkPhone,
   getFinanceTone,
   getStageTone,
+  toComparableSchool,
   type SchoolRecord,
 } from "@/lib/school-constants";
 
@@ -38,6 +40,7 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
   const stageTone = getStageTone(school.stageKey);
   const financeTone = getFinanceTone(school.financeType);
   const displayAddress = school.addressZh ?? school.addressEn;
+  const comparable = toComparableSchool(school);
   const quickMeta = [
     school.gradeSpan ? `收生：${school.gradeSpan}` : null,
     school.schoolNet && school.stageKey === "primary"
@@ -127,17 +130,13 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
       </div>
 
       <div className="school-card-footer">
-        <span className="school-card-subnote">
-          {school.gradeSpan
-            ? `${school.stageLabel} · ${school.gradeSpan}`
-            : (school.fullCategory ?? school.stageLabel)}
-        </span>
+        <SchoolCompareButton school={comparable} variant="card" />
         <Link
           href={`/schools/${school.schoolId}`}
           className="school-card-cta"
           aria-label={`查看 ${school.nameZh} 學校檔案`}
         >
-          <span>查看學校檔案</span>
+          <span>查看檔案</span>
           <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
         </Link>
       </div>

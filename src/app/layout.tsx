@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { SchoolCompareProvider } from "@/components/school-compare-provider";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
@@ -69,7 +70,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-Hant-HK" className="h-full antialiased">
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <SchoolCompareProvider>{children}</SchoolCompareProvider>
+      </body>
     </html>
   );
 }
