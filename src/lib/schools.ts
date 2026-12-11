@@ -10,6 +10,7 @@ import {
   ALL_HK_DISTRICTS,
   getSchoolNetAreaLabel,
   HK_DISTRICT_GROUPS,
+  normalizeQuickTagParam,
   normalizeStageParam,
   POPULAR_SCHOOL_NET_CODES,
   SCHOOL_FINANCE_TYPES,
@@ -19,8 +20,10 @@ import {
   type SchoolCoordinates,
   type SchoolNetOption,
   type SchoolProfileData,
+  type SchoolQuickTagKey,
   type SchoolRecord,
   type SchoolStageKey,
+  type SchoolSuggestionItem,
 } from "@/lib/school-constants";
 
 type JsonRecord = Record<string, unknown>;
@@ -31,6 +34,7 @@ export type SchoolSearchParams = {
   district?: string;
   financeType?: string;
   schoolNet?: string;
+  tag?: string;
   page?: number;
   pageSize?: number;
 };
@@ -54,8 +58,20 @@ export type SchoolDirectoryStats = {
   unavailable: boolean;
 };
 
+// Lightweight column lists — explicitly exclude `profile_data` JSONB for sub-second list/analytics queries.
+const SCHOOL_LIST_COLUMNS =
+  "school_id,edb_reg_no,name_zh,name_en,category,finance_type,district,school_net,address_zh,address_en,phone,website,religion,gender,moi,banding,admission_status,app_end_date,tuition_fee,metadata,aliases,last_updated";
+
+const SCHOOL_ANALYTICS_COLUMNS =
+  "school_id,name_zh,address_zh,category,finance_type,district,school_net,moi,metadata";
+
+const SCHOOL_SUGGEST_COLUMNS =
+  "school_id,name_zh,name_en,category,district,school_net,address_zh,metadata,aliases";
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const CJK_ONLY_REGEX = /^[\u3400-\u9fff\uf900-\ufaff]{2,6}$/;
 
 const SESSION_ORDER: Record<string, number> = {
   上午: 1,
@@ -226,7 +242,8 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
     source: cleanText(obj.source) ?? undefined,
     source_year: cleanText(obj.source_year) ?? undefined,
     source_url: cleanWebsite(obj.source_url) ?? undefined,
-    founded_year: cleanText(obj.founded_year, { hideNotApplicable: true }) ?? undefined,
+    founded_year:
+      cleanText(obj.founded_year, { hideNotApplicable: true }) ?? undefined,
     sponsoring_body:
       cleanText(obj.sponsoring_body, { hideNotApplicable: true }) ?? undefined,
     motto: cleanText(obj.motto, { hideNotApplicable: true }) ?? undefined,
@@ -286,6 +303,41 @@ function isKindergartenCategory(category: string | null): boolean {
   return category === "幼稚園" || category === "幼稚園暨幼兒中心";
 }
 
+function isSpecialSchool(
+  category: string | null,
+  fullCategory: string | null,
+): boolean {
+  const combined = `${category ?? ""} ${fullCategory ?? ""}`;
+  return combined.includes("特殊");
+}
+
+function stripSpecialDeptSuffixZh(name: string): string {
+  return name.replace(/\s*[（(](?:小學部|中學部)[)）]\s*$/u, "").trim();
+}
+
+function stripSpecialDeptSuffixEn(name: string | null): string | null {
+  if (!name) return null;
+  return name
+    .replace(
+      /\s*[（(](?:PRIMARY|SECONDARY)(?:\s+(?:SECTION|DEPT|DEPARTMENT))?[)）]\s*$/i,
+      "",
+    )
+    .trim();
+}
+
+function deriveSpecialGradeSpan(categories: Iterable<string | null>): string {
+  let hasPrimary = false;
+  let hasSecondary = false;
+  for (const cat of categories) {
+    if (cat === "小學") hasPrimary = true;
+    if (cat === "中學") hasSecondary = true;
+  }
+  if (hasPrimary && hasSecondary) return "小一至中六";
+  if (hasPrimary) return "小一至小六";
+  if (hasSecondary) return "中一至中六";
+  return "小一至中六";
+}
+
 function normalizeMergePart(value: string | null): string {
   if (!value) return "";
   return value
@@ -299,15 +351,25 @@ function normalizeMergePart(value: string | null): string {
 function getDedupeKey(
   schoolId: string,
   category: string | null,
+  fullCategory: string | null,
   nameZh: string,
   addressZh: string | null,
 ): string {
-  // Rule: merge kindergartens sharing the same name and address; keep primary & secondary independent.
+  // Rule 1: merge kindergartens sharing the same name and address.
   if (isKindergartenCategory(category)) {
     const nameKey = normalizeMergePart(nameZh);
     const addrKey = normalizeMergePart(addressZh);
     if (nameKey && addrKey) {
       return `kg::${nameKey}::${addrKey}`;
+    }
+  }
+  // Rule 2: merge special schools sharing the same base name (without 小學部/中學部) and address.
+  if (isSpecialSchool(category, fullCategory)) {
+    const baseName = stripSpecialDeptSuffixZh(nameZh);
+    const nameKey = normalizeMergePart(baseName);
+    const addrKey = normalizeMergePart(addressZh);
+    if (nameKey && addrKey) {
+      return `sp::${nameKey}::${addrKey}`;
     }
   }
   return `id::${schoolId}`;
@@ -353,10 +415,10 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
   if (!row) return null;
 
   const schoolId = cleanText(row.school_id ?? row.id);
-  const nameZh = cleanText(row.name_zh);
-  const nameEn = cleanText(row.name_en);
+  const rawNameZh = cleanText(row.name_zh);
+  const rawNameEn = cleanText(row.name_en);
 
-  if (!schoolId || (!nameZh && !nameEn)) {
+  if (!schoolId || (!rawNameZh && !rawNameEn)) {
     return null;
   }
 
@@ -369,6 +431,17 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
     fullCategory,
     financeType,
   );
+  const isSpecial = stageKey === "special";
+  const displayNameZh = rawNameZh
+    ? isSpecial
+      ? stripSpecialDeptSuffixZh(rawNameZh)
+      : rawNameZh
+    : (rawNameEn ?? "未命名學校");
+  const displayNameEn = rawNameZh
+    ? isSpecial
+      ? stripSpecialDeptSuffixEn(rawNameEn)
+      : rawNameEn
+    : null;
   const session = cleanText(metadata?.session, { hideNotApplicable: true });
   const profileData = cleanProfileData(row.profile_data);
 
@@ -376,12 +449,14 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
     id: schoolId,
     schoolId,
     edbRegNo: cleanText(row.edb_reg_no),
-    nameZh: nameZh ?? nameEn ?? "未命名學校",
-    nameEn: nameZh ? nameEn : null,
+    nameZh: displayNameZh,
+    nameEn: displayNameEn,
     category,
     fullCategory,
     stageKey,
     stageLabel,
+    gradeSpan: isSpecial ? deriveSpecialGradeSpan([category]) : null,
+    aliases: cleanListField(row.aliases),
     financeType,
     district: cleanText(row.district),
     schoolNet: cleanText(row.school_net ?? metadata?.school_net, {
@@ -440,34 +515,50 @@ function normalizeSchoolRow(raw: unknown): SchoolRecord | null {
 }
 
 function mergeSchoolRecords(records: SchoolRecord[]): SchoolRecord[] {
-  const map = new Map<string, SchoolRecord>();
+  const map = new Map<
+    string,
+    { record: SchoolRecord; categories: Set<string | null> }
+  >();
 
   for (const record of records) {
     const key = getDedupeKey(
       record.schoolId,
       record.category,
+      record.fullCategory,
       record.nameZh,
       record.addressZh,
     );
-    const existing = map.get(key);
-    if (!existing) {
+    const existingEntry = map.get(key);
+    if (!existingEntry) {
       map.set(key, {
-        ...record,
-        sessions: sortSessions(record.sessions),
+        record: {
+          ...record,
+          sessions: sortSessions(record.sessions),
+        },
+        categories: new Set([record.category]),
       });
       continue;
     }
+
+    const existing = existingEntry.record;
+    existingEntry.categories.add(record.category);
 
     const mergedSessions = sortSessions([
       ...existing.sessions,
       ...record.sessions,
     ]);
+    const mergedAliases = Array.from(
+      new Set([...existing.aliases, ...record.aliases]),
+    );
     const preferIncomingAsCanonical =
-      existing.session !== "全日" && record.session === "全日";
+      (existing.session !== "全日" && record.session === "全日") ||
+      (existing.stageKey === "special" &&
+        existing.category !== "小學" &&
+        record.category === "小學");
     const primary = preferIncomingAsCanonical ? record : existing;
     const secondary = preferIncomingAsCanonical ? existing : record;
 
-    map.set(key, {
+    existingEntry.record = {
       ...primary,
       nameEn: primary.nameEn ?? secondary.nameEn,
       phone: primary.phone ?? secondary.phone,
@@ -480,12 +571,17 @@ function mergeSchoolRecords(records: SchoolRecord[]): SchoolRecord[] {
       appEndDate: primary.appEndDate ?? secondary.appEndDate,
       profileData: primary.profileData ?? secondary.profileData,
       profileUpdatedAt: primary.profileUpdatedAt ?? secondary.profileUpdatedAt,
+      aliases: mergedAliases,
       sessions: mergedSessions,
       session: mergedSessions.length > 0 ? mergedSessions.join("／") : null,
-    });
+      gradeSpan:
+        primary.stageKey === "special"
+          ? deriveSpecialGradeSpan(existingEntry.categories)
+          : primary.gradeSpan,
+    };
   }
 
-  return Array.from(map.values());
+  return Array.from(map.values()).map((entry) => entry.record);
 }
 
 function getSchoolsSupabaseClient() {
@@ -519,6 +615,52 @@ function sanitizePostgrestKeyword(raw: string): string {
     .slice(0, 80);
 }
 
+function buildChineseSubsequencePattern(keyword: string): string | null {
+  const compact = keyword.replace(/\s+/g, "");
+  if (!CJK_ONLY_REGEX.test(compact)) return null;
+  return `%${Array.from(compact).join("%")}%`;
+}
+
+function matchesSubsequence(target: string, query: string): boolean {
+  let qi = 0;
+  for (let ti = 0; ti < target.length && qi < query.length; ti += 1) {
+    if (target[ti] === query[qi]) qi += 1;
+  }
+  return qi === query.length;
+}
+
+function findMatchedAlias(
+  aliases: string[],
+  keywordLower: string,
+): string | null {
+  if (!keywordLower || aliases.length === 0) return null;
+  const exact = aliases.find((a) => a.toLowerCase() === keywordLower);
+  if (exact) return exact;
+  const partial = aliases.find((a) => a.toLowerCase().includes(keywordLower));
+  return partial ?? null;
+}
+
+function scoreKeywordRelevance(school: SchoolRecord, keyword: string): number {
+  const qLower = keyword.toLowerCase();
+  const qCompact = qLower.replace(/\s+/g, "");
+  const nameZhLower = school.nameZh.toLowerCase();
+  const nameEnLower = (school.nameEn ?? "").toLowerCase();
+
+  if (school.aliases.some((a) => a.toLowerCase() === qLower)) return 100;
+  if (school.aliases.some((a) => a.toLowerCase().startsWith(qLower))) return 92;
+  if (school.aliases.some((a) => a.toLowerCase().includes(qLower))) return 85;
+  if (nameZhLower === qLower || nameEnLower === qLower) return 82;
+  if (nameZhLower.startsWith(qLower) || nameEnLower.startsWith(qLower)) {
+    return 76;
+  }
+  if (nameZhLower.includes(qLower) || nameEnLower.includes(qLower)) return 68;
+  if (CJK_ONLY_REGEX.test(qCompact) && matchesSubsequence(nameZhLower, qCompact)) {
+    return 56;
+  }
+  if (school.schoolNet === normalizeSchoolNetParam(keyword)) return 50;
+  return 30;
+}
+
 export function normalizeSchoolNetParam(raw?: string | null): string {
   if (!raw) return "";
   const cleaned = raw.replace(/校網|網/g, "").trim();
@@ -534,9 +676,13 @@ function applyStageFilter(query: any, stage: SchoolStageKey) {
     case "kindergarten":
       return query.in("category", ["幼稚園", "幼稚園暨幼兒中心"]);
     case "primary":
-      return query.eq("category", "小學");
+      return query
+        .eq("category", "小學")
+        .not("metadata->>full_category", "ilike", "%特殊%");
     case "secondary":
-      return query.eq("category", "中學");
+      return query
+        .eq("category", "中學")
+        .not("metadata->>full_category", "ilike", "%特殊%");
     case "special":
       return query.or(
         "category.ilike.%特殊%,metadata->>full_category.ilike.%特殊%",
@@ -551,9 +697,57 @@ function applyStageFilter(query: any, stage: SchoolStageKey) {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyQuickTagFilter(query: any, tag: SchoolQuickTagKey) {
+  switch (tag) {
+    case "through-train":
+      return query.eq("metadata->>through_train", "true");
+    case "dss":
+      return query.eq("finance_type", "直接資助計劃");
+    case "emi":
+      return query.eq("category", "中學").ilike("moi", "%英文%");
+    case "free-kg":
+      return query
+        .in("category", ["幼稚園", "幼稚園暨幼兒中心"])
+        .eq("metadata->>join_kg_scheme", "有參加");
+    default:
+      return query;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function applyKeywordFilter(query: any, keyword: string) {
+  const pattern = `%${keyword}%`;
+  const keywordNet = normalizeSchoolNetParam(keyword);
+  const subseqPattern = buildChineseSubsequencePattern(keyword);
+
+  const clauses = [
+    `name_zh.ilike.${pattern}`,
+    `name_en.ilike.${pattern}`,
+    `aliases_text.ilike.${pattern}`,
+    `address_zh.ilike.${pattern}`,
+    `address_en.ilike.${pattern}`,
+    `edb_reg_no.ilike.${pattern}`,
+    `school_net.ilike.${pattern}`,
+  ];
+  if (subseqPattern) {
+    clauses.push(`name_zh.ilike.${subseqPattern}`);
+  }
+  if (keywordNet && keywordNet !== keyword) {
+    clauses.push(`school_net.eq.${keywordNet}`);
+  }
+  return query.or(clauses.join(","));
+}
+
 async function fetchAllPaginatedRows(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  buildQuery: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: { code?: string; message?: string } | null }>,
+  buildQuery: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    data: any[] | null;
+    error: { code?: string; message?: string } | null;
+  }>,
   chunkSize = 1000,
   maxRows = 5000,
 ): Promise<{ rows: unknown[]; failed: boolean }> {
@@ -600,7 +794,14 @@ export async function searchSchools(
   }
 
   try {
-    const stage = normalizeStageParam(params.category);
+    const rawStage = normalizeStageParam(params.category);
+    const tag = normalizeQuickTagParam(params.tag);
+    const schoolNet =
+      rawStage === "primary" || rawStage === "all"
+        ? normalizeSchoolNetParam(params.schoolNet)
+        : "";
+    const stage: SchoolStageKey =
+      schoolNet && rawStage === "all" ? "primary" : rawStage;
     const district =
       params.district && ALL_HK_DISTRICTS.includes(params.district.trim())
         ? params.district.trim()
@@ -610,46 +811,21 @@ export async function searchSchools(
       SCHOOL_FINANCE_TYPES.includes(params.financeType.trim())
         ? params.financeType.trim()
         : null;
-    const schoolNet = normalizeSchoolNetParam(params.schoolNet);
     const keyword = params.q ? sanitizePostgrestKeyword(params.q) : "";
-    const keywordNet = normalizeSchoolNetParam(keyword);
 
     const buildFilteredQuery = (from: number, to: number) => {
       let query = supabase
         .from("schools")
-        .select("*")
+        .select(SCHOOL_LIST_COLUMNS)
         .eq("is_active", true)
         .neq("edb_reg_no", "0");
 
       query = applyStageFilter(query, stage);
-
-      if (district) {
-        query = query.eq("district", district);
-      }
-
-      if (financeType) {
-        query = query.eq("finance_type", financeType);
-      }
-
-      if (schoolNet) {
-        query = query.eq("school_net", schoolNet);
-      }
-
-      if (keyword) {
-        const pattern = `%${keyword}%`;
-        const clauses = [
-          `name_zh.ilike.${pattern}`,
-          `name_en.ilike.${pattern}`,
-          `address_zh.ilike.${pattern}`,
-          `address_en.ilike.${pattern}`,
-          `edb_reg_no.ilike.${pattern}`,
-          `school_net.ilike.${pattern}`,
-        ];
-        if (keywordNet && keywordNet !== keyword) {
-          clauses.push(`school_net.eq.${keywordNet}`);
-        }
-        query = query.or(clauses.join(","));
-      }
+      if (tag) query = applyQuickTagFilter(query, tag);
+      if (district) query = query.eq("district", district);
+      if (financeType) query = query.eq("finance_type", financeType);
+      if (schoolNet) query = query.eq("school_net", schoolNet);
+      if (keyword) query = applyKeywordFilter(query, keyword);
 
       return query
         .order("name_zh", { ascending: true, nullsFirst: false })
@@ -657,39 +833,29 @@ export async function searchSchools(
         .range(from, to);
     };
 
-    // Primary/secondary/special/international rows are never merged, so we can query exact page when not touching kindergartens.
-    const mayIncludeKindergartens =
-      (stage === "all" || stage === "kindergarten") && !schoolNet;
+    // Fast SQL-paginated path when no merging (neither KG nor special) and no keyword relevance re-ranking is needed.
+    const needsMergeOrRank =
+      Boolean(keyword) ||
+      stage === "all" ||
+      stage === "kindergarten" ||
+      stage === "special" ||
+      tag === "free-kg";
 
-    if (!mayIncludeKindergartens) {
+    if (!needsMergeOrRank) {
       const from = (page - 1) * pageSize;
       const to = from + pageSize - 1;
 
       let countQuery = supabase
         .from("schools")
-        .select("*", { count: "exact" })
+        .select(SCHOOL_LIST_COLUMNS, { count: "exact" })
         .eq("is_active", true)
         .neq("edb_reg_no", "0");
 
       countQuery = applyStageFilter(countQuery, stage);
+      if (tag) countQuery = applyQuickTagFilter(countQuery, tag);
       if (district) countQuery = countQuery.eq("district", district);
       if (financeType) countQuery = countQuery.eq("finance_type", financeType);
       if (schoolNet) countQuery = countQuery.eq("school_net", schoolNet);
-      if (keyword) {
-        const pattern = `%${keyword}%`;
-        const clauses = [
-          `name_zh.ilike.${pattern}`,
-          `name_en.ilike.${pattern}`,
-          `address_zh.ilike.${pattern}`,
-          `address_en.ilike.${pattern}`,
-          `edb_reg_no.ilike.${pattern}`,
-          `school_net.ilike.${pattern}`,
-        ];
-        if (keywordNet && keywordNet !== keyword) {
-          clauses.push(`school_net.eq.${keywordNet}`);
-        }
-        countQuery = countQuery.or(clauses.join(","));
-      }
 
       const { data, count, error } = await countQuery
         .order("name_zh", { ascending: true, nullsFirst: false })
@@ -720,8 +886,6 @@ export async function searchSchools(
       };
     }
 
-    // For queries that may contain kindergartens, fetch matching rows and merge duplicate KG sessions
-    // (same name_zh + address_zh) so pagination and counts reflect true unique schools.
     const { rows, failed } = await fetchAllPaginatedRows(buildFilteredQuery);
     if (failed) {
       return { ...empty, unavailable: true };
@@ -731,6 +895,16 @@ export async function searchSchools(
       .map(normalizeSchoolRow)
       .filter((item): item is SchoolRecord => item !== null);
     const merged = mergeSchoolRecords(normalized);
+
+    if (keyword) {
+      merged.sort((a, b) => {
+        const diff =
+          scoreKeywordRelevance(b, keyword) - scoreKeywordRelevance(a, keyword);
+        if (diff !== 0) return diff;
+        return a.nameZh.localeCompare(b.nameZh, "zh-Hant-HK");
+      });
+    }
+
     const totalCount = merged.length;
     const totalPages = totalCount > 0 ? Math.ceil(totalCount / pageSize) : 0;
     const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
@@ -750,6 +924,63 @@ export async function searchSchools(
   }
 }
 
+export async function suggestSchools(
+  rawQuery: string,
+  rawCategory?: string,
+  limit = 8,
+): Promise<SchoolSuggestionItem[]> {
+  const keyword = sanitizePostgrestKeyword(rawQuery);
+  if (!keyword) return [];
+
+  const supabase = getSchoolsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const stage = normalizeStageParam(rawCategory);
+    let query = supabase
+      .from("schools")
+      .select(SCHOOL_SUGGEST_COLUMNS)
+      .eq("is_active", true)
+      .neq("edb_reg_no", "0");
+
+    query = applyStageFilter(query, stage);
+    query = applyKeywordFilter(query, keyword);
+
+    const { data, error } = await query
+      .order("name_zh", { ascending: true, nullsFirst: false })
+      .limit(40);
+
+    if (error || !data) return [];
+
+    const normalized = data
+      .map(normalizeSchoolRow)
+      .filter((item): item is SchoolRecord => item !== null);
+    const merged = mergeSchoolRecords(normalized);
+    const keywordLower = keyword.toLowerCase();
+
+    merged.sort((a, b) => {
+      const diff =
+        scoreKeywordRelevance(b, keyword) - scoreKeywordRelevance(a, keyword);
+      if (diff !== 0) return diff;
+      return a.nameZh.localeCompare(b.nameZh, "zh-Hant-HK");
+    });
+
+    return merged.slice(0, limit).map((school) => ({
+      schoolId: school.schoolId,
+      nameZh: school.nameZh,
+      nameEn: school.nameEn,
+      stageKey: school.stageKey,
+      stageLabel: school.stageLabel,
+      district: school.district,
+      schoolNet: school.schoolNet,
+      gradeSpan: school.gradeSpan,
+      matchedAlias: findMatchedAlias(school.aliases, keywordLower),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function getSchoolById(
   rawIdentifier: string,
 ): Promise<SchoolRecord | null> {
@@ -760,7 +991,7 @@ export async function getSchoolById(
   if (!supabase) return null;
 
   try {
-    let baseRecord: SchoolRecord | null = null;
+    let baseRow: JsonRecord | null = null;
 
     if (UUID_REGEX.test(identifier)) {
       const { data, error } = await supabase
@@ -771,7 +1002,7 @@ export async function getSchoolById(
         .maybeSingle();
 
       if (!error && data) {
-        baseRecord = normalizeSchoolRow(data);
+        baseRow = asRecord(data);
       } else if (error && error.code !== "42703") {
         console.error("[schools] getSchoolById UUID query failed", {
           code: error.code,
@@ -792,13 +1023,13 @@ export async function getSchoolById(
         return null;
       }
 
-      baseRecord = data ? normalizeSchoolRow(data) : null;
+      baseRow = asRecord(data);
     }
 
+    const baseRecord = normalizeSchoolRow(baseRow);
     if (!baseRecord) return null;
 
-    // For kindergartens, gather sibling session rows (AM/PM/WD) sharing same name & address
-    // so the detail page shows all sessions without breaking direct UUID links.
+    // Merge kindergarten sibling sessions sharing same name_zh & address_zh
     if (
       isKindergartenCategory(baseRecord.category) &&
       baseRecord.nameZh &&
@@ -826,7 +1057,8 @@ export async function getSchoolById(
         return {
           ...baseRecord,
           sessions,
-          session: sessions.length > 0 ? sessions.join("／") : baseRecord.session,
+          session:
+            sessions.length > 0 ? sessions.join("／") : baseRecord.session,
           phone:
             baseRecord.phone ??
             normalizedSiblings.find((item) => item.phone)?.phone ??
@@ -849,6 +1081,47 @@ export async function getSchoolById(
       }
     }
 
+    // Merge special school sibling sections (小學部 + 中學部) sharing same base name & address_zh
+    if (baseRecord.stageKey === "special" && baseRecord.addressZh) {
+      const { data: siblings } = await supabase
+        .from("schools")
+        .select("*")
+        .eq("is_active", true)
+        .eq("address_zh", baseRecord.addressZh)
+        .ilike("metadata->>full_category", "%特殊%");
+
+      if (siblings && siblings.length > 0) {
+        const baseKey = normalizeMergePart(baseRecord.nameZh);
+        const matchedSiblings = siblings
+          .map(normalizeSchoolRow)
+          .filter(
+            (item): item is SchoolRecord =>
+              item !== null && normalizeMergePart(item.nameZh) === baseKey,
+          );
+        if (matchedSiblings.length > 0) {
+          const gradeSpan = deriveSpecialGradeSpan(
+            matchedSiblings.map((item) => item.category),
+          );
+          return {
+            ...baseRecord,
+            gradeSpan,
+            phone:
+              baseRecord.phone ??
+              matchedSiblings.find((item) => item.phone)?.phone ??
+              null,
+            website:
+              baseRecord.website ??
+              matchedSiblings.find((item) => item.website)?.website ??
+              null,
+            profileData:
+              baseRecord.profileData ??
+              matchedSiblings.find((item) => item.profileData)?.profileData ??
+              null,
+          };
+        }
+      }
+    }
+
     return baseRecord;
   } catch (err) {
     console.error("[schools] Unexpected getSchoolById error", err);
@@ -866,23 +1139,26 @@ export async function getRelatedSchools(
   try {
     let query = supabase
       .from("schools")
-      .select("*")
+      .select(SCHOOL_LIST_COLUMNS)
       .eq("is_active", true)
       .neq("edb_reg_no", "0")
       .neq("school_id", school.schoolId)
       .eq("district", school.district);
 
-    if (school.stageKey === "special" || school.stageKey === "international") {
+    if (school.stageKey !== "other") {
       query = applyStageFilter(query, school.stageKey);
-    } else if (school.stageKey === "kindergarten") {
-      query = query.in("category", ["幼稚園", "幼稚園暨幼兒中心"]);
     } else if (school.category) {
       query = query.eq("category", school.category);
     }
 
+    const fetchLimit =
+      school.stageKey === "kindergarten" || school.stageKey === "special"
+        ? limit * 4
+        : limit;
+
     const { data, error } = await query
       .order("name_zh", { ascending: true, nullsFirst: false })
-      .limit(school.stageKey === "kindergarten" ? limit * 4 : limit);
+      .limit(fetchLimit);
 
     if (error) {
       console.error("[schools] Related schools query failed", {
@@ -894,6 +1170,7 @@ export async function getRelatedSchools(
     const selfKey = getDedupeKey(
       school.schoolId,
       school.category,
+      school.fullCategory,
       school.nameZh,
       school.addressZh,
     );
@@ -906,6 +1183,7 @@ export async function getRelatedSchools(
           getDedupeKey(
             item.schoolId,
             item.category,
+            item.fullCategory,
             item.nameZh,
             item.addressZh,
           ) !== selfKey,
@@ -924,11 +1202,12 @@ export async function getRelatedSchools(
       ]);
       const fallback = await supabase
         .from("schools")
-        .select("*")
+        .select(SCHOOL_LIST_COLUMNS)
         .eq("is_active", true)
         .neq("edb_reg_no", "0")
         .eq("district", school.district)
         .eq("category", school.category)
+        .not("metadata->>full_category", "ilike", "%特殊%")
         .order("name_zh", { ascending: true, nullsFirst: false })
         .limit(limit + existingIds.size);
 
@@ -953,13 +1232,16 @@ export async function getRelatedSchools(
 
 type SlimAnalyticsRow = {
   school_id: string;
-  name_zh: string | null;
+  name_zh: string;
   address_zh: string | null;
   category: string | null;
+  full_category: string | null;
   finance_type: string | null;
   district: string | null;
   school_net: string | null;
-  metadata: JsonRecord | null;
+  moi: string | null;
+  through_train: boolean;
+  join_kg_scheme: boolean;
 };
 
 async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
@@ -981,6 +1263,12 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
     availableSchoolNets: [],
     popularSchoolNets: [],
     financeBreakdown: [],
+    quickShortcuts: {
+      throughTrain: 0,
+      dss: 0,
+      emi: 0,
+      freeKg: 0,
+    },
     unavailable: false,
   };
 
@@ -993,9 +1281,7 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
     const { rows, failed } = await fetchAllPaginatedRows((from, to) =>
       supabase
         .from("schools")
-        .select(
-          "school_id,name_zh,address_zh,category,finance_type,district,school_net,metadata",
-        )
+        .select(SCHOOL_ANALYTICS_COLUMNS)
         .eq("is_active", true)
         .neq("edb_reg_no", "0")
         .order("school_id", { ascending: true })
@@ -1006,7 +1292,7 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
       return { ...empty, unavailable: true };
     }
 
-    // Deduplicate kindergartens by (name_zh, address_zh); keep primary/secondary independent.
+    // Deduplicate kindergartens (same name + address) AND special schools (same base name + address).
     const uniqueMap = new Map<string, SlimAnalyticsRow>();
     for (const raw of rows) {
       const row = asRecord(raw);
@@ -1015,21 +1301,39 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
       const nameZh = cleanText(row.name_zh);
       if (!schoolId || !nameZh) continue;
 
+      const metadata = asRecord(row.metadata);
       const category = cleanText(row.category);
+      const fullCategory = cleanText(metadata?.full_category);
       const addressZh = cleanText(row.address_zh);
-      const key = getDedupeKey(schoolId, category, nameZh, addressZh);
+      const key = getDedupeKey(
+        schoolId,
+        category,
+        fullCategory,
+        nameZh,
+        addressZh,
+      );
 
-      if (!uniqueMap.has(key)) {
+      const joinKgScheme = metadata?.join_kg_scheme === "有參加";
+      const throughTrain = metadata?.through_train === true;
+
+      const existing = uniqueMap.get(key);
+      if (!existing) {
         uniqueMap.set(key, {
           school_id: schoolId,
           name_zh: nameZh,
           address_zh: addressZh,
           category,
+          full_category: fullCategory,
           finance_type: cleanText(row.finance_type),
           district: cleanText(row.district),
           school_net: cleanText(row.school_net, { hideNotApplicable: true }),
-          metadata: asRecord(row.metadata),
+          moi: cleanText(row.moi, { hideNotApplicable: true }),
+          through_train: throughTrain,
+          join_kg_scheme: joinKgScheme,
         });
+      } else {
+        if (joinKgScheme) existing.join_kg_scheme = true;
+        if (throughTrain) existing.through_train = true;
       }
     }
 
@@ -1041,6 +1345,11 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
     let international = 0;
     let internationalAndSpecial = 0;
 
+    let throughTrainCount = 0;
+    let dssShortcutCount = 0;
+    let emiCount = 0;
+    let freeKgCount = 0;
+
     const districtCounts = new Map<string, number>();
     const schoolNetCounts = new Map<string, number>();
     const financeCounts = new Map<string, number>();
@@ -1048,23 +1357,28 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
     for (const item of uniqueMap.values()) {
       total += 1;
 
-      const fullCat = cleanText(item.metadata?.full_category);
-      const combined = `${item.category ?? ""} ${fullCat ?? ""}`;
-      const isSpecial = combined.includes("特殊");
+      const isSpecial = isSpecialSchool(item.category, item.full_category);
+      const combined = `${item.category ?? ""} ${item.full_category ?? ""}`;
       const isInternational =
         combined.includes("國際") || item.finance_type === "英基學校協會";
 
       if (isKindergartenCategory(item.category)) {
         kindergarten += 1;
+        if (item.join_kg_scheme) freeKgCount += 1;
+      } else if (isSpecial) {
+        special += 1;
       } else if (item.category === "小學") {
         primary += 1;
       } else if (item.category === "中學") {
         secondary += 1;
+        if (item.moi?.includes("英文")) emiCount += 1;
       }
 
-      if (isSpecial) special += 1;
       if (isInternational) international += 1;
       if (isSpecial || isInternational) internationalAndSpecial += 1;
+
+      if (item.through_train) throughTrainCount += 1;
+      if (item.finance_type === "直接資助計劃") dssShortcutCount += 1;
 
       if (item.district) {
         districtCounts.set(
@@ -1073,7 +1387,7 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
         );
       }
 
-      if (item.school_net) {
+      if (item.school_net && !isSpecial && item.category === "小學") {
         schoolNetCounts.set(
           item.school_net,
           (schoolNetCounts.get(item.school_net) ?? 0) + 1,
@@ -1131,7 +1445,6 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
       (code) => netLookup.get(code),
     ).filter((item): item is SchoolNetOption => Boolean(item));
 
-    // Build finance stacked bar (官立 / 資助 / 直資 / 私立 + 其他如英基／私立獨立／按位津貼)
     const govCount = financeCounts.get("官立") ?? 0;
     const aidedCount = financeCounts.get("資助") ?? 0;
     const dssCount = financeCounts.get("直接資助計劃") ?? 0;
@@ -1214,6 +1527,12 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
       availableSchoolNets,
       popularSchoolNets,
       financeBreakdown,
+      quickShortcuts: {
+        throughTrain: throughTrainCount,
+        dss: dssShortcutCount,
+        emi: emiCount,
+        freeKg: freeKgCount,
+      },
       unavailable: false,
     };
   } catch (err) {
@@ -1222,10 +1541,11 @@ async function computeSchoolAnalyticsUncached(): Promise<SchoolAnalyticsData> {
   }
 }
 
+// Cache school analytics for 12 hours (43200s) for sub-second /schools loads.
 const getCachedSchoolAnalytics = unstable_cache(
   computeSchoolAnalyticsUncached,
-  ["hk-school-analytics-v1"],
-  { revalidate: 300 },
+  ["hk-school-analytics-v2"],
+  { revalidate: 43200 },
 );
 
 export async function getSchoolAnalytics(): Promise<SchoolAnalyticsData> {

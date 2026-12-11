@@ -10,8 +10,11 @@ import {
   Hash,
   HeartHandshake,
   Landmark,
+  Languages,
+  Link2,
   MapPin,
-  School,
+  Sparkles,
+  Wallet,
 } from "lucide-react";
 import type { SchoolAnalyticsData } from "@/lib/school-constants";
 
@@ -23,6 +26,45 @@ export function SchoolAnalyticsDashboard({
   if (analytics.unavailable || analytics.total === 0) {
     return null;
   }
+
+  const quickShortcuts = [
+    {
+      key: "through-train",
+      title: "一條龍學校",
+      subtitle: "中小學銜接升學路線",
+      count: analytics.quickShortcuts.throughTrain,
+      href: "/schools?tag=through-train",
+      tone: "sage" as const,
+      Icon: Link2,
+    },
+    {
+      key: "dss",
+      title: "直資學校",
+      subtitle: "直接資助計劃中小學",
+      count: analytics.quickShortcuts.dss,
+      href: "/schools?finance=%E7%9B%B4%E6%8E%A5%E8%B3%87%E5%8A%A9%E8%A8%88%E5%8A%83",
+      tone: "apricot" as const,
+      Icon: Landmark,
+    },
+    {
+      key: "emi",
+      title: "英文中學",
+      subtitle: "以英語為主要教學語言",
+      count: analytics.quickShortcuts.emi,
+      href: "/schools?category=secondary&tag=emi",
+      tone: "ocean" as const,
+      Icon: Languages,
+    },
+    {
+      key: "free-kg",
+      title: "免費幼稚園",
+      subtitle: "參加幼稚園教育計劃",
+      count: analytics.quickShortcuts.freeKg,
+      href: "/schools?category=kindergarten&tag=free-kg",
+      tone: "terracotta" as const,
+      Icon: Wallet,
+    },
+  ];
 
   return (
     <section
@@ -37,29 +79,16 @@ export function SchoolAnalyticsDashboard({
           <h2 id="schools-dashboard-title">香港學校即時數據一覽</h2>
         </div>
         <p className="schools-dashboard-note">
-          已套用幼稚園合併規則（同校名同地址合併班制、中小學獨立），點擊任何數據卡片或圖表即可即時篩選。
+          全港合共 <strong>{analytics.total.toLocaleString("zh-HK")}</strong>{" "}
+          間學校（已合併幼稚園不同班制及特殊學校中小學部），點擊任一數據或捷徑即刻開始瀏覽。
         </p>
       </div>
 
-      {/* 1. Full-HK Overview KPI Cards */}
-      <div className="dashboard-kpi-grid" aria-label="全港學校分類統計">
-        <Link
-          href="#schools-results"
-          className="dashboard-kpi-card dashboard-kpi-card--total"
-        >
-          <div className="dashboard-kpi-top">
-            <span className="dashboard-kpi-icon dashboard-kpi-icon--sage">
-              <School size={19} strokeWidth={1.9} aria-hidden="true" />
-            </span>
-            <span className="dashboard-kpi-tag">全港合計</span>
-          </div>
-          <p className="dashboard-kpi-value">
-            {analytics.total.toLocaleString("zh-HK")}
-          </p>
-          <p className="dashboard-kpi-label">全港註冊學校總數</p>
-          <p className="dashboard-kpi-sub">已合併幼稚園不同班制</p>
-        </Link>
-
+      {/* 1. Full-HK 4-Stage Overview KPI Cards */}
+      <div
+        className="dashboard-kpi-grid dashboard-kpi-grid--four"
+        aria-label="全港 4 階段學校統計"
+      >
         <Link
           href="/schools?category=kindergarten"
           className="dashboard-kpi-card"
@@ -80,7 +109,7 @@ export function SchoolAnalyticsDashboard({
             {analytics.kindergarten.toLocaleString("zh-HK")}
           </p>
           <p className="dashboard-kpi-label">幼稚園</p>
-          <p className="dashboard-kpi-sub">含幼稚園暨幼兒中心</p>
+          <p className="dashboard-kpi-sub">已合併同校上下午及全日班</p>
         </Link>
 
         <Link
@@ -103,7 +132,9 @@ export function SchoolAnalyticsDashboard({
             {analytics.primary.toLocaleString("zh-HK")}
           </p>
           <p className="dashboard-kpi-label">小學</p>
-          <p className="dashboard-kpi-sub">涵蓋全港 36 個小一校網</p>
+          <p className="dashboard-kpi-sub">
+            涵蓋全港 {analytics.availableSchoolNets.length} 個小一校網
+          </p>
         </Link>
 
         <Link
@@ -134,7 +165,7 @@ export function SchoolAnalyticsDashboard({
             <span className="dashboard-kpi-icon dashboard-kpi-icon--indigo">
               <Globe2 size={19} strokeWidth={1.9} aria-hidden="true" />
             </span>
-            <span className="dashboard-kpi-tag">多元課程</span>
+            <span className="dashboard-kpi-tag">多元選擇</span>
           </div>
           <p className="dashboard-kpi-value">
             {analytics.internationalAndSpecial.toLocaleString("zh-HK")}
@@ -159,66 +190,58 @@ export function SchoolAnalyticsDashboard({
         </div>
       </div>
 
-      {/* 2. Finance Type Stacked Bar */}
-      {analytics.financeBreakdown.length > 0 ? (
-        <div className="dashboard-panel" aria-labelledby="dashboard-finance-title">
-          <div className="dashboard-panel-head">
-            <div className="dashboard-panel-title-wrap">
-              <span className="dashboard-panel-icon dashboard-panel-icon--apricot">
-                <Landmark size={17} strokeWidth={2} aria-hidden="true" />
-              </span>
-              <div>
-                <h3 id="dashboard-finance-title">資助類別比例分佈</h3>
-                <p>點擊色塊或下方圖例即可篩選對應辦學類型</p>
-              </div>
-            </div>
-            <span className="dashboard-panel-badge">
-              總計 {analytics.total.toLocaleString("zh-HK")} 間
+      {/* 2. Quick Shortcuts: Through-Train / DSS / EMI / Free KG */}
+      <div
+        className="dashboard-panel"
+        aria-labelledby="dashboard-shortcuts-title"
+      >
+        <div className="dashboard-panel-head">
+          <div className="dashboard-panel-title-wrap">
+            <span className="dashboard-panel-icon dashboard-panel-icon--apricot">
+              <Sparkles size={17} strokeWidth={2} aria-hidden="true" />
             </span>
-          </div>
-
-          <div
-            className="dashboard-stacked-bar"
-            role="group"
-            aria-label="全港學校資助類別比例條"
-          >
-            {analytics.financeBreakdown.map((item) => (
-              <Link
-                key={item.key}
-                href={`/schools?finance=${encodeURIComponent(item.filterValue)}`}
-                className={`dashboard-stacked-segment dashboard-stacked-segment--${item.tone}`}
-                style={{ width: `${Math.max(item.percentage, 1.5)}%` }}
-                title={`${item.label}：${item.count.toLocaleString("zh-HK")} 間 (${item.percentage}%)`}
-                aria-label={`篩選${item.label}學校（${item.count} 間，佔 ${item.percentage}%）`}
-              >
-                {item.percentage >= 8 ? (
-                  <span>{item.percentage}%</span>
-                ) : null}
-              </Link>
-            ))}
-          </div>
-
-          <div className="dashboard-finance-legend">
-            {analytics.financeBreakdown.map((item) => (
-              <Link
-                key={item.key}
-                href={`/schools?finance=${encodeURIComponent(item.filterValue)}`}
-                className="dashboard-legend-chip"
-              >
-                <span
-                  className={`dashboard-legend-dot dashboard-legend-dot--${item.tone}`}
-                  aria-hidden="true"
-                />
-                <span className="dashboard-legend-name">{item.label}</span>
-                <strong className="dashboard-legend-count">
-                  {item.count.toLocaleString("zh-HK")} 間
-                </strong>
-                <span className="dashboard-legend-pct">{item.percentage}%</span>
-              </Link>
-            ))}
+            <div>
+              <h3 id="dashboard-shortcuts-title">家長常用快速捷徑</h3>
+              <p>一鍵探索一條龍、直資、英文中學及免費幼稚園名單</p>
+            </div>
           </div>
         </div>
-      ) : null}
+
+        <div className="dashboard-shortcuts-grid">
+          {quickShortcuts.map(({ key, title, subtitle, count, href, tone, Icon }) => (
+            <Link
+              key={key}
+              href={href}
+              className="dashboard-shortcut-card"
+              data-tone={tone}
+            >
+              <span
+                className={`dashboard-shortcut-icon school-stat-icon--${tone}`}
+                aria-hidden="true"
+              >
+                <Icon size={18} strokeWidth={2} />
+              </span>
+              <div className="dashboard-shortcut-body">
+                <div className="dashboard-shortcut-head">
+                  <strong>{title}</strong>
+                  {count > 0 ? (
+                    <span className="dashboard-shortcut-count">
+                      {count.toLocaleString("zh-HK")} 間
+                    </span>
+                  ) : null}
+                </div>
+                <p>{subtitle}</p>
+              </div>
+              <ArrowRight
+                size={15}
+                strokeWidth={2}
+                className="dashboard-shortcut-arrow"
+                aria-hidden="true"
+              />
+            </Link>
+          ))}
+        </div>
+      </div>
 
       {/* 3. Popular Primary 1 School Nets */}
       {analytics.popularSchoolNets.length > 0 ? (
@@ -229,8 +252,8 @@ export function SchoolAnalyticsDashboard({
                 <Hash size={17} strokeWidth={2} aria-hidden="true" />
               </span>
               <div>
-                <h3 id="dashboard-nets-title">熱門小一校網快速入口</h3>
-                <p>點選校網即時查看該網內所有官立及資助小學</p>
+                <h3 id="dashboard-nets-title">熱門小一校網快選</h3>
+                <p>點選校網直接切換至小學階段並列出該校網所有官津小學</p>
               </div>
             </div>
             <span className="dashboard-panel-badge">
@@ -242,7 +265,7 @@ export function SchoolAnalyticsDashboard({
             {analytics.popularSchoolNets.map((netItem) => (
               <Link
                 key={netItem.net}
-                href={`/schools?schoolNet=${encodeURIComponent(netItem.net)}`}
+                href={`/schools?category=primary&schoolNet=${encodeURIComponent(netItem.net)}`}
                 className="dashboard-net-card"
               >
                 <div className="dashboard-net-top">
@@ -263,7 +286,10 @@ export function SchoolAnalyticsDashboard({
       ) : null}
 
       {/* 4. 18-District Distribution Chart Grouped by Region */}
-      <div className="dashboard-panel" aria-labelledby="dashboard-districts-title">
+      <div
+        className="dashboard-panel"
+        aria-labelledby="dashboard-districts-title"
+      >
         <div className="dashboard-panel-head">
           <div className="dashboard-panel-title-wrap">
             <span className="dashboard-panel-icon dashboard-panel-icon--ocean">
@@ -271,7 +297,7 @@ export function SchoolAnalyticsDashboard({
             </span>
             <div>
               <h3 id="dashboard-districts-title">全港 18 區學校分佈</h3>
-              <p>按香港島、九龍、新界及離島即時聚合，點擊任一分區即刻篩選</p>
+              <p>按香港島、九龍、新界及離島即時統計，點擊任一分區即刻篩選</p>
             </div>
           </div>
           <span className="dashboard-panel-badge">
@@ -338,6 +364,68 @@ export function SchoolAnalyticsDashboard({
           ))}
         </div>
       </div>
+
+      {/* 5. Finance Type Stacked Bar */}
+      {analytics.financeBreakdown.length > 0 ? (
+        <div
+          className="dashboard-panel"
+          aria-labelledby="dashboard-finance-title"
+        >
+          <div className="dashboard-panel-head">
+            <div className="dashboard-panel-title-wrap">
+              <span className="dashboard-panel-icon dashboard-panel-icon--apricot">
+                <Landmark size={17} strokeWidth={2} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 id="dashboard-finance-title">資助類別比例分佈</h3>
+                <p>點擊色塊或下方圖例即可篩選對應辦學類型</p>
+              </div>
+            </div>
+            <span className="dashboard-panel-badge">
+              總計 {analytics.total.toLocaleString("zh-HK")} 間
+            </span>
+          </div>
+
+          <div
+            className="dashboard-stacked-bar"
+            role="group"
+            aria-label="全港學校資助類別比例條"
+          >
+            {analytics.financeBreakdown.map((item) => (
+              <Link
+                key={item.key}
+                href={`/schools?finance=${encodeURIComponent(item.filterValue)}`}
+                className={`dashboard-stacked-segment dashboard-stacked-segment--${item.tone}`}
+                style={{ width: `${Math.max(item.percentage, 1.5)}%` }}
+                title={`${item.label}：${item.count.toLocaleString("zh-HK")} 間 (${item.percentage}%)`}
+                aria-label={`篩選${item.label}學校（${item.count} 間，佔 ${item.percentage}%）`}
+              >
+                {item.percentage >= 8 ? <span>{item.percentage}%</span> : null}
+              </Link>
+            ))}
+          </div>
+
+          <div className="dashboard-finance-legend">
+            {analytics.financeBreakdown.map((item) => (
+              <Link
+                key={item.key}
+                href={`/schools?finance=${encodeURIComponent(item.filterValue)}`}
+                className="dashboard-legend-chip"
+              >
+                <span
+                  className={`dashboard-legend-dot dashboard-legend-dot--${item.tone}`}
+                  aria-hidden="true"
+                />
+                <span className="dashboard-legend-name">{item.label}</span>
+                <strong className="dashboard-legend-count">
+                  {item.count.toLocaleString("zh-HK")} 間
+                </strong>
+                <span className="dashboard-legend-pct">{item.percentage}%</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

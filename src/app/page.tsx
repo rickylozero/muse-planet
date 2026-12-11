@@ -102,7 +102,7 @@ export default async function Home() {
               專為香港家長打造的智慧教育平台
             </p>
             <h1 className="hero-title" id="hero-title">
-              讓資訊有方向，
+              <span className="hero-title-line">讓資訊有方向，</span>
               <span className="hero-title-highlight">陪孩子自在探索成長。</span>
             </h1>
             <p className="hero-description">

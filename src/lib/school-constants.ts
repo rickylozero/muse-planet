@@ -6,6 +6,13 @@ export type SchoolStageKey =
   | "special"
   | "international";
 
+export type SchoolQuickTagKey =
+  | ""
+  | "through-train"
+  | "dss"
+  | "emi"
+  | "free-kg";
+
 export type SchoolBadgeTone =
   | "apricot"
   | "sage"
@@ -62,6 +69,8 @@ export type SchoolRecord = {
   fullCategory: string | null;
   stageKey: Exclude<SchoolStageKey, "all"> | "other";
   stageLabel: string;
+  gradeSpan: string | null;
+  aliases: string[];
   financeType: string | null;
   district: string | null;
   schoolNet: string | null;
@@ -86,6 +95,18 @@ export type SchoolRecord = {
   profileData: SchoolProfileData | null;
   profileUpdatedAt: string | null;
   lastUpdated: string | null;
+};
+
+export type SchoolSuggestionItem = {
+  schoolId: string;
+  nameZh: string;
+  nameEn: string | null;
+  stageKey: SchoolRecord["stageKey"];
+  stageLabel: string;
+  district: string | null;
+  schoolNet: string | null;
+  gradeSpan: string | null;
+  matchedAlias: string | null;
 };
 
 export type SchoolNetOption = {
@@ -115,6 +136,13 @@ export type FinanceBreakdownItem = {
   tone: SchoolBadgeTone;
 };
 
+export type QuickShortcutCounts = {
+  throughTrain: number;
+  dss: number;
+  emi: number;
+  freeKg: number;
+};
+
 export type SchoolAnalyticsData = {
   total: number;
   kindergarten: number;
@@ -128,6 +156,7 @@ export type SchoolAnalyticsData = {
   availableSchoolNets: SchoolNetOption[];
   popularSchoolNets: SchoolNetOption[];
   financeBreakdown: FinanceBreakdownItem[];
+  quickShortcuts: QuickShortcutCounts;
   unavailable: boolean;
 };
 
@@ -146,6 +175,30 @@ export const SCHOOL_STAGE_OPTIONS: ReadonlyArray<SchoolStageOption> = [
   { key: "special", label: "特殊學校", shortLabel: "特殊", tone: "terracotta" },
   { key: "international", label: "國際學校", shortLabel: "國際", tone: "indigo" },
 ];
+
+export const SCHOOL_QUICK_TAG_LABELS: Record<
+  Exclude<SchoolQuickTagKey, "">,
+  string
+> = {
+  "through-train": "一條龍學校",
+  dss: "直資學校",
+  emi: "英文中學",
+  "free-kg": "免費幼稚園",
+};
+
+export function normalizeQuickTagParam(raw?: string | null): SchoolQuickTagKey {
+  if (!raw) return "";
+  const val = raw.trim().toLowerCase();
+  if (
+    val === "through-train" ||
+    val === "dss" ||
+    val === "emi" ||
+    val === "free-kg"
+  ) {
+    return val;
+  }
+  return "";
+}
 
 export type DistrictGroup = {
   region: string;

@@ -136,6 +136,17 @@ function buildStatMetrics(school: SchoolRecord): StatMetricCard[] {
     });
   }
 
+  if (school.gradeSpan) {
+    cards.push({
+      key: "gradeSpan",
+      label: "收生年級範圍",
+      value: school.gradeSpan,
+      sublabel: "涵蓋小學及中學階段特殊教育",
+      icon: GraduationCap,
+      tone: "terracotta",
+    });
+  }
+
   if (school.moi) {
     cards.push({
       key: "moi",
@@ -245,6 +256,15 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       label: school.fullCategory ?? school.stageLabel,
       tone: stageTone,
     },
+    ...(school.gradeSpan
+      ? [
+          {
+            key: "gradeSpan",
+            label: `收生：${school.gradeSpan}`,
+            tone: "terracotta" as const,
+          },
+        ]
+      : []),
     ...(school.financeType &&
     !(school.fullCategory ?? "").includes(school.financeType)
       ? [
@@ -264,7 +284,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           },
         ]
       : []),
-    ...(school.schoolNet
+    ...(school.schoolNet && school.stageKey === "primary"
       ? [
           {
             key: "schoolNet",

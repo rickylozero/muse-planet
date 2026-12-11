@@ -7026,4 +7026,284 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   }
 }
 
+/* ==========================================================================
+   Homepage Hero Two-Line Title Fix & School Autocomplete / Quick Shortcuts
+   ========================================================================== */
+
+.hero-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: none;
+  font-size: clamp(26px, 3.8vw, 50px);
+  font-weight: 760;
+  letter-spacing: -0.03em;
+  line-height: 1.24;
+  text-wrap: balance;
+}
+
+.hero-title-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.hero-title-highlight {
+  display: inline-block;
+  color: var(--primary);
+  white-space: nowrap;
+  text-decoration: none;
+  border-bottom: 4px solid rgb(184 115 51 / 52%);
+  padding-bottom: 4px;
+}
+
+@media (max-width: 900px) {
+  .hero-title {
+    font-size: clamp(25px, 4.4vw, 40px);
+  }
+}
+
+@media (max-width: 680px) {
+  .hero-title {
+    font-size: clamp(23px, 7.1vw, 36px);
+  }
+
+  .hero-title-highlight {
+    border-bottom-width: 3px;
+    padding-bottom: 3px;
+  }
+}
+
+/* 4-stage KPI layout */
+.dashboard-kpi-grid--four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Quick Shortcuts Grid */
+.dashboard-shortcuts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dashboard-shortcut-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 16px;
+  border-radius: 19px;
+  border: 1px solid rgb(45 90 39 / 12%);
+  background: linear-gradient(155deg, #ffffff 0%, #f8fbf9 100%);
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dashboard-shortcut-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--forest);
+  box-shadow: 0 12px 24px rgb(45 90 39 / 9%);
+}
+
+.dashboard-shortcut-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 13px;
+}
+
+.dashboard-shortcut-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-shortcut-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dashboard-shortcut-head strong {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 740;
+}
+
+.dashboard-shortcut-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #edf4f0;
+  color: var(--forest-deep);
+  font-size: 11px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-shortcut-body p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dashboard-shortcut-arrow {
+  flex: 0 0 auto;
+  color: #94a3b8;
+  transition: transform 160ms ease, color 160ms ease;
+}
+
+.dashboard-shortcut-card:hover .dashboard-shortcut-arrow {
+  color: var(--forest);
+  transform: translateX(2px);
+}
+
+/* Autocomplete Dropdown */
+.schools-autocomplete {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid rgb(45 90 39 / 18%);
+  background: #ffffff;
+  box-shadow:
+    0 22px 48px rgb(30 41 59 / 14%),
+    0 4px 12px rgb(45 90 39 / 6%);
+}
+
+.schools-autocomplete-loading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 15px 18px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.schools-autocomplete-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #eef4f5;
+  transition: background-color 130ms ease;
+}
+
+.schools-autocomplete-item:hover,
+.schools-autocomplete-item[data-active="true"] {
+  background: #f2f8f3;
+}
+
+.schools-autocomplete-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.schools-autocomplete-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.schools-autocomplete-title-row strong {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 720;
+}
+
+.schools-alias-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--clay-wash);
+  color: #8f4d17;
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.schools-autocomplete-en {
+  display: block;
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.schools-autocomplete-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.schools-autocomplete-tag {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #f1f6f7;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 680;
+  white-space: nowrap;
+}
+
+.schools-autocomplete-arrow {
+  color: var(--forest);
+  opacity: 0.72;
+}
+
+.schools-autocomplete-all {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 16px;
+  border: 0;
+  background: #f7fbf8;
+  color: var(--forest-deep);
+  font-size: 13px;
+  font-weight: 720;
+  cursor: pointer;
+}
+
+.schools-autocomplete-all:hover {
+  background: #eaf4ec;
+}
+
+@media (max-width: 1120px) {
+  .dashboard-kpi-grid--four,
+  .dashboard-shortcuts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-kpi-grid--four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-kpi-grid--four .dashboard-kpi-card--split {
+    grid-column: span 2;
+  }
+
+  .dashboard-shortcuts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .schools-autocomplete-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+
 

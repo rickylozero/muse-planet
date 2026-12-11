@@ -39,7 +39,10 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
   const financeTone = getFinanceTone(school.financeType);
   const displayAddress = school.addressZh ?? school.addressEn;
   const quickMeta = [
-    school.schoolNet ? `校網 ${school.schoolNet}` : null,
+    school.gradeSpan ? `收生：${school.gradeSpan}` : null,
+    school.schoolNet && school.stageKey === "primary"
+      ? `校網 ${school.schoolNet}`
+      : null,
     school.session,
     school.gender,
     school.religion,
@@ -53,6 +56,11 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
             <StageIcon stageKey={school.stageKey} />
             <span>{school.stageLabel}</span>
           </span>
+          {school.gradeSpan ? (
+            <span className="school-badge school-badge--soft school-badge--terracotta">
+              {school.gradeSpan}
+            </span>
+          ) : null}
           {school.financeType ? (
             <span
               className={`school-badge school-badge--soft school-badge--${financeTone}`}
@@ -120,7 +128,9 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
 
       <div className="school-card-footer">
         <span className="school-card-subnote">
-          {school.fullCategory ?? school.stageLabel}
+          {school.gradeSpan
+            ? `${school.stageLabel} · ${school.gradeSpan}`
+            : (school.fullCategory ?? school.stageLabel)}
         </span>
         <Link
           href={`/schools/${school.schoolId}`}
