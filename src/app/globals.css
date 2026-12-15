@@ -7387,56 +7387,121 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   gap: 8px;
 }
 
-/* Visible FAQ Accordion */
-.school-faq-list {
+/* High-Density 2-Column School Specification Grid */
+.school-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  border: 1px solid #e4eeef;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.school-spec-item {
+  display: grid;
+  grid-template-columns: minmax(112px, 146px) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px 14px;
+  padding: 13px 16px;
+  border-bottom: 1px solid #ebf2f3;
+  border-right: 1px solid #ebf2f3;
+  background: #ffffff;
+}
+
+.school-spec-item:nth-child(2n) {
+  border-right: none;
+}
+
+.school-spec-item--full {
+  grid-column: 1 / -1;
+  border-right: none;
+}
+
+.school-spec-label {
+  color: #5b6d66;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+  padding-top: 1px;
+}
+
+.school-spec-value {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-}
-
-.school-faq-item {
-  overflow: hidden;
-  border-radius: 20px;
-  border: 1px solid rgb(45 90 39 / 12%);
-  background: #ffffff;
-  box-shadow: 0 6px 18px rgb(30 41 59 / 3%);
-}
-
-.school-faq-question {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 17px 20px;
+  gap: 3px;
   color: var(--ink);
-  font-size: 15px;
-  font-weight: 720;
-  line-height: 1.5;
-  cursor: pointer;
-  list-style: none;
+  font-size: 14.5px;
+  font-weight: 680;
+  line-height: 1.55;
+  word-break: break-word;
 }
 
-.school-faq-question::-webkit-details-marker {
-  display: none;
+.school-spec-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--forest-deep);
+  text-decoration: none;
+  font-weight: 740;
+  width: fit-content;
 }
 
-.school-faq-chevron {
-  flex: 0 0 auto;
-  color: var(--forest);
-  transition: transform 170ms ease;
+.school-spec-link:hover {
+  text-decoration: underline;
 }
 
-.school-faq-item[open] .school-faq-chevron {
-  transform: rotate(180deg);
+.school-spec-sublabel {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.55;
 }
 
-.school-faq-answer {
-  margin: 0;
-  padding: 0 20px 18px;
+.school-features-stack,
+.school-contact-location-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.school-facilities-tags {
+  margin-bottom: 10px;
+}
+
+.school-facility-detail {
+  margin: 6px 0 0;
   color: var(--ink-soft);
   font-size: 14px;
-  line-height: 1.85;
+  line-height: 1.8;
 }
+
+.school-facility-detail strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.school-transport-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+@media (max-width: 820px) {
+  .school-spec-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .school-spec-item {
+    border-right: none;
+    grid-template-columns: minmax(100px, 126px) minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+}
+
 
 /* Compare Toggle Buttons */
 .school-compare-card-btn {

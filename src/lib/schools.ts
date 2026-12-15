@@ -289,6 +289,8 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
       cleanText(obj.supervisor_name, { hideNotApplicable: true }) ?? undefined,
     tuition_fee: cleanTuitionFee(obj.tuition_fee) ?? undefined,
     moi: cleanText(obj.moi, { hideNotApplicable: true }) ?? undefined,
+    language_policy:
+      cleanText(obj.language_policy, { hideNotApplicable: true }) ?? undefined,
     area: cleanText(obj.area, { hideNotApplicable: true }) ?? undefined,
     class_structure:
       cleanText(obj.class_structure, { hideNotApplicable: true }) ?? undefined,
@@ -298,12 +300,17 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
       cleanText(obj.teacher_count, { hideNotApplicable: true }) ?? undefined,
     teacher_ratio:
       cleanText(obj.teacher_ratio, { hideNotApplicable: true }) ?? undefined,
+    teacher_qualifications:
+      cleanText(obj.teacher_qualifications, { hideNotApplicable: true }) ??
+      undefined,
     classrooms:
       cleanText(obj.classrooms, { hideNotApplicable: true }) ?? undefined,
     capacity: cleanText(obj.capacity, { hideNotApplicable: true }) ?? undefined,
     facilities: cleanListField(obj.facilities),
     special_rooms:
       cleanText(obj.special_rooms, { hideNotApplicable: true }) ?? undefined,
+    other_facilities:
+      cleanText(obj.other_facilities, { hideNotApplicable: true }) ?? undefined,
     linked_schools:
       throughTrain.length || direct.length || nominated.length
         ? {
@@ -318,8 +325,19 @@ function cleanProfileData(value: unknown): SchoolProfileData | null {
     curriculum_type:
       cleanText(obj.curriculum_type, { hideNotApplicable: true }) ?? undefined,
     summary: cleanText(obj.summary, { hideNotApplicable: true }) ?? undefined,
+    school_ethos:
+      cleanText(obj.school_ethos, { hideNotApplicable: true }) ?? undefined,
     curriculum_plan:
       cleanText(obj.curriculum_plan, { hideNotApplicable: true }) ?? undefined,
+    activities:
+      cleanText(obj.activities, { hideNotApplicable: true }) ?? undefined,
+    school_hours:
+      cleanText(obj.school_hours, { hideNotApplicable: true }) ?? undefined,
+    assessment_info:
+      cleanText(obj.assessment_info, { hideNotApplicable: true }) ?? undefined,
+    admission_info:
+      cleanText(obj.admission_info, { hideNotApplicable: true }) ?? undefined,
+    transport: cleanText(obj.transport, { hideNotApplicable: true }) ?? undefined,
     qr_report_url: extractUrlFromText(obj.qr_report_url) ?? undefined,
   };
 

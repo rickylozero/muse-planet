@@ -37,15 +37,18 @@ export type SchoolProfileData = {
   supervisor_name?: string;
   tuition_fee?: string;
   moi?: string;
+  language_policy?: string;
   area?: string;
   class_structure?: string;
   total_classes?: string;
   teacher_count?: string;
   teacher_ratio?: string;
+  teacher_qualifications?: string;
   classrooms?: string;
   capacity?: string;
   facilities?: string[];
   special_rooms?: string;
+  other_facilities?: string;
   linked_schools?: {
     through_train?: string[];
     direct?: string[];
@@ -55,7 +58,13 @@ export type SchoolProfileData = {
   join_kg_scheme?: string;
   curriculum_type?: string;
   summary?: string;
+  school_ethos?: string;
   curriculum_plan?: string;
+  activities?: string;
+  school_hours?: string;
+  assessment_info?: string;
+  admission_info?: string;
+  transport?: string;
   qr_report_url?: string;
 };
 

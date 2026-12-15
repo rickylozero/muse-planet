@@ -50,15 +50,18 @@ type ProfilePayload = {
   supervisor_name?: string;
   tuition_fee?: string;
   moi?: string;
+  language_policy?: string;
   area?: string;
   class_structure?: string;
   total_classes?: string;
   teacher_count?: string;
   teacher_ratio?: string;
+  teacher_qualifications?: string;
   classrooms?: string;
   capacity?: string;
   facilities?: string[];
   special_rooms?: string;
+  other_facilities?: string;
   linked_schools?: {
     through_train?: string[];
     direct?: string[];
@@ -68,7 +71,13 @@ type ProfilePayload = {
   join_kg_scheme?: string;
   curriculum_type?: string;
   summary?: string;
+  school_ethos?: string;
   curriculum_plan?: string;
+  activities?: string;
+  school_hours?: string;
+  assessment_info?: string;
+  admission_info?: string;
+  transport?: string;
   app_end_date?: string;
   qr_report_url?: string;
 };
@@ -110,11 +119,23 @@ function parseCliArgs(argv: string[]) {
   let stage: SyncStage = "all";
   let delayMs = 400;
   let dryRun = false;
+  let force = false;
+  let printJson = false;
+  let schoolFilter = "";
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--dry-run") {
       dryRun = true;
+    } else if (arg === "--force") {
+      force = true;
+    } else if (arg === "--print-json") {
+      printJson = true;
+    } else if (arg.startsWith("--school=")) {
+      schoolFilter = arg.slice("--school=".length).trim();
+    } else if (arg === "--school" && argv[i + 1]) {
+      schoolFilter = argv[i + 1].trim();
+      i += 1;
     } else if (arg.startsWith("--limit=")) {
       const n = Number.parseInt(arg.slice("--limit=".length), 10);
       if (Number.isFinite(n) && n >= 0) limit = n;
@@ -149,7 +170,7 @@ function parseCliArgs(argv: string[]) {
     }
   }
 
-  return { limit, stage, delayMs, dryRun };
+  return { limit, stage, delayMs, dryRun, force, printJson, schoolFilter };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -248,11 +269,17 @@ async function fetchTextWithRetry(
   return null;
 }
 
-function extractChscKeyValueMap(html: string): Map<string, string> {
+type ChscRow = {
+  key: string;
+  val: string;
+  cells: string[];
+};
+
+function extractChscTableRows(html: string): ChscRow[] {
   const sanitized = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "");
-  const map = new Map<string, string>();
+  const rows: ChscRow[] = [];
   const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
   let rowMatch: RegExpExecArray | null;
 
@@ -264,20 +291,31 @@ function extractChscKeyValueMap(html: string): Map<string, string> {
       .filter((text) => text.length > 0 && text !== ":" && text !== "：");
 
     if (cells.length >= 2) {
-      const rawKey = cells[0].replace(/[:：\s]+$/g, "").trim();
-      const rawVal = cells[1].replace(/^[:：\s]+/, "").trim();
-      if (rawKey && rawVal && !map.has(rawKey)) {
-        map.set(rawKey, rawVal);
+      const key = cells[0].replace(/[:：\s]+$/g, "").trim();
+      const val = cells[1].replace(/^[:：\s]+/, "").trim();
+      if (key) {
+        rows.push({ key, val, cells });
       }
     }
   }
 
+  return rows;
+}
+
+function buildFirstKeyMap(rows: ChscRow[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    if (row.key && row.val && !map.has(row.key)) {
+      map.set(row.key, row.val);
+    }
+  }
   return map;
 }
 
 function findMapValue(
   map: Map<string, string>,
   candidates: ReadonlyArray<string>,
+  options?: { exactOnly?: boolean },
 ): string | undefined {
   for (const candidate of candidates) {
     const exact = map.get(candidate);
@@ -286,10 +324,27 @@ function findMapValue(
       if (cleaned) return cleaned;
     }
   }
+  if (options?.exactOnly) return undefined;
   for (const [key, val] of map.entries()) {
     for (const candidate of candidates) {
       if (key.includes(candidate)) {
         const cleaned = cleanValue(val);
+        if (cleaned) return cleaned;
+      }
+    }
+  }
+  return undefined;
+}
+
+function findLastRowValue(
+  rows: ChscRow[],
+  candidates: ReadonlyArray<string>,
+): string | undefined {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const normalizedKey = rows[i].key.replace(/\s+/g, "");
+    for (const candidate of candidates) {
+      if (normalizedKey === candidate || normalizedKey.includes(candidate)) {
+        const cleaned = cleanValue(rows[i].val);
         if (cleaned) return cleaned;
       }
     }
@@ -308,6 +363,162 @@ function extractSectionSummary(html: string, heading: string): string | undefine
   const text = cleanValue(stripTags(match[1]));
   if (!text || text.length < 8) return undefined;
   return text.slice(0, 600);
+}
+
+function parseSspTuitionFee(rows: ChscRow[]): string | undefined {
+  const grades = ["中一", "中二", "中三", "中四", "中五", "中六"];
+  const fees: Array<{ grade: string; amount: number }> = [];
+
+  for (const row of rows) {
+    if (!grades.includes(row.key)) continue;
+    // Tuition rows in SSP have 3 cells: [grade, tuition, tong-fai] or value containing "$".
+    const candidate = row.val;
+    if (!candidate.includes("$") && row.cells.length < 3) continue;
+    const digits = candidate.replace(/[^0-9]/g, "");
+    if (!digits) continue;
+    const amount = Number.parseInt(digits, 10);
+    if (Number.isFinite(amount) && amount >= 500 && amount <= 500000) {
+      if (!fees.some((f) => f.grade === row.key)) {
+        fees.push({ grade: row.key, amount });
+      }
+    }
+  }
+
+  if (fees.length === 0) return undefined;
+  const amounts = fees.map((f) => f.amount);
+  const min = Math.min(...amounts);
+  const max = Math.max(...amounts);
+  const gradeRange =
+    fees.length === 6
+      ? "中一至中六"
+      : `${fees[0].grade}至${fees[fees.length - 1].grade}`;
+
+  if (min === max) {
+    return `${gradeRange}：HK$${min.toLocaleString("en-US")}／年`;
+  }
+  return `${gradeRange}：HK$${min.toLocaleString("en-US")} – HK$${max.toLocaleString("en-US")}／年`;
+}
+
+function deriveSspMoi(rows: ChscRow[]): {
+  moi?: string;
+  languagePolicy?: string;
+} {
+  let zhSubjects = "";
+  let enSubjects = "";
+  let languagePolicy: string | undefined;
+
+  for (const row of rows) {
+    const k = row.key.replace(/\s+/g, "");
+    if (!zhSubjects && k === "以中文為教學語言") {
+      zhSubjects = cleanValue(row.val) ?? "";
+    } else if (!enSubjects && k === "以英文為教學語言") {
+      enSubjects = cleanValue(row.val) ?? "";
+    } else if (!languagePolicy && k === "全校語文政策") {
+      languagePolicy = cleanValue(row.val)?.slice(0, 400);
+    }
+  }
+
+  const countSubjects = (text: string) =>
+    text
+      ? text
+          .split(/[、,，及]+/)
+          .map((s) => s.trim())
+          .filter(Boolean).length
+      : 0;
+
+  const enCount = countSubjects(enSubjects);
+  const zhCount = countSubjects(zhSubjects);
+  const hasEnCore =
+    /(數學|科學|物理|化學|生物|歷史|地理|經濟|公民)/.test(enSubjects);
+
+  let moi: string | undefined;
+  if (enCount >= 5 && hasEnCore && zhCount <= 4) {
+    moi = "英文為主（EMI）";
+  } else if (enCount >= 4 && hasEnCore) {
+    moi = "中英文兼重";
+  } else if (zhCount >= 5 && enCount <= 2) {
+    moi = "中文為主（CMI）";
+  } else if (enCount > 0 && zhCount > 0) {
+    moi = "中文及英文";
+  } else if (languagePolicy) {
+    if (/(全以英語授課|以英語為主要教學語言|英語授課)/.test(languagePolicy)) {
+      moi = "英文為主（EMI）";
+    } else if (/(母語教學|以中文為主要教學語言)/.test(languagePolicy)) {
+      moi = "中文為主（CMI）";
+    }
+  }
+
+  return { moi, languagePolicy };
+}
+
+function parseClassStructure(
+  rows: ChscRow[],
+  kind: "PSP" | "SSP",
+): { totalClasses?: string; classStructure?: string } {
+  const gradeKeys =
+    kind === "PSP"
+      ? ["小一", "小二", "小三", "小四", "小五", "小六"]
+      : ["中一", "中二", "中三", "中四", "中五", "中六"];
+
+  const counts = new Map<string, number>();
+
+  for (const row of rows) {
+    const compactKey = row.key.replace(/\s+/g, "");
+    const matchedGrade = gradeKeys.find(
+      (g) =>
+        compactKey === g ||
+        compactKey === `${g}班數` ||
+        compactKey === `${g}級`,
+    );
+    if (!matchedGrade || counts.has(matchedGrade)) continue;
+
+    // For SSP, skip the 3-column tuition table rows whose values contain "$".
+    if (kind === "SSP" && (row.val.includes("$") || row.cells.length >= 3)) {
+      continue;
+    }
+
+    const numMatch = row.val.match(/^(\d{1,2})$/);
+    if (numMatch) {
+      const n = Number.parseInt(numMatch[1], 10);
+      if (Number.isFinite(n) && n >= 0 && n <= 20) {
+        counts.set(matchedGrade, n);
+      }
+    }
+  }
+
+  if (counts.size === 0) return {};
+
+  const parts: string[] = [];
+  let sum = 0;
+  for (const g of gradeKeys) {
+    const c = counts.get(g);
+    if (c !== undefined && c > 0) {
+      parts.push(`${g} ${c} 班`);
+      sum += c;
+    }
+  }
+
+  return {
+    totalClasses: sum > 0 ? String(sum) : undefined,
+    classStructure: parts.length > 0 ? parts.join("・") : undefined,
+  };
+}
+
+function parseTeacherQualifications(kv: Map<string, string>): string | undefined {
+  const trained = findMapValue(kv, ["已接受師資培訓"], { exactOnly: true });
+  const degree = findMapValue(kv, ["學士"], { exactOnly: true });
+  const master = findMapValue(kv, ["碩士、博士或以上"]);
+  const sen = findMapValue(kv, ["特殊教育培訓"]);
+  const exp10 = findMapValue(kv, ["10年或以上", "10 年或以上"]);
+
+  const parts: string[] = [];
+  if (trained) parts.push(`師資培訓 ${trained}`);
+  if (degree) parts.push(`學士 ${degree}`);
+  if (master) parts.push(`碩士／博士 ${master}`);
+  if (sen) parts.push(`特殊教育培訓 ${sen}`);
+  if (exp10) parts.push(`10 年以上年資 ${exp10}`);
+
+  return parts.length > 0 ? parts.join("・") : undefined;
 }
 
 async function buildChscDirectoryIndex(
@@ -405,7 +616,8 @@ function parseChscDetailPage(
   entry: ChscDirectoryEntry,
   kind: "PSP" | "SSP",
 ): ProfilePayload {
-  const kv = extractChscKeyValueMap(html);
+  const rows = extractChscTableRows(html);
+  const kv = buildFirstKeyMap(rows);
 
   const netMatch = html.match(/校網編號[^0-9]{0,20}(\d{2})/);
   const schoolNet = entry.schoolNet ?? (netMatch ? netMatch[1] : undefined);
@@ -417,16 +629,42 @@ function parseChscDetailPage(
   const motto = findMapValue(kv, ["校訓"]);
   const principalName = findMapValue(kv, ["校長（附學歷", "校長"]);
   const supervisorName = findMapValue(kv, ["校監／", "校監/"]);
-  const moi = findMapValue(kv, ["教學語言"]);
   const area = findMapValue(kv, ["學校佔地面積"]);
-  const rawTuitionFee = findMapValue(kv, ["學費"]);
-  const tuitionFee =
-    rawTuitionFee && !/^(?:堂費|學費)\s*[（(]?\s*\$?\s*[)）]?$/.test(rawTuitionFee)
-      ? rawTuitionFee
-      : undefined;
+
+  // MOI & Language Policy (handled cleanly per stage — never grab SSP Chinese-subject list as school MOI)
+  let moi: string | undefined;
+  let languagePolicy: string | undefined;
+  if (kind === "PSP") {
+    moi = findMapValue(kv, ["教學語言"], { exactOnly: true });
+  } else {
+    const derived = deriveSspMoi(rows);
+    moi = derived.moi;
+    languagePolicy = derived.languagePolicy;
+  }
+
+  // Tuition fee (SSP uses multi-row 中一..中六 table; PSP uses single 學費 row)
+  let tuitionFee: string | undefined;
+  if (kind === "SSP") {
+    tuitionFee = parseSspTuitionFee(rows);
+  } else {
+    const rawTuitionFee = findMapValue(kv, ["學費"], { exactOnly: true });
+    if (
+      rawTuitionFee &&
+      !/^(?:堂費|學費)\s*[（(]?\s*\$?\s*[)）]?$/.test(rawTuitionFee)
+    ) {
+      tuitionFee = rawTuitionFee;
+    }
+  }
+
   const teacherCount = findMapValue(kv, ["全校教師總人數"]);
+  const teacherQualifications = parseTeacherQualifications(kv);
   const classrooms = findMapValue(kv, ["課室數目"]);
-  const totalClasses = findMapValue(kv, ["總數"]);
+
+  const parsedClasses = parseClassStructure(rows, kind);
+  const totalClasses =
+    parsedClasses.totalClasses ??
+    findMapValue(kv, ["總數"], { exactOnly: true });
+  const classStructure = parsedClasses.classStructure;
 
   const facilities: string[] = [];
   const hallCount = findMapValue(kv, ["禮堂數目"]);
@@ -443,6 +681,17 @@ function parseChscDetailPage(
     facilities.push("支援特殊教育需要設施");
   }
 
+  // In PSP, the first "其他" row (immediately after SEN facilities) lists additional campus facilities (e.g. swimming pool, climbing wall).
+  let otherFacilities: string | undefined;
+  if (kind === "PSP") {
+    const senIdx = rows.findIndex((r) =>
+      r.key.includes("支援有特殊教育需要學生的設施"),
+    );
+    if (senIdx >= 0 && rows[senIdx + 1]?.key.replace(/\s+/g, "") === "其他") {
+      otherFacilities = cleanValue(rows[senIdx + 1].val)?.slice(0, 400);
+    }
+  }
+
   const throughTrain = splitList(
     findMapValue(kv, ["一條龍中學", "一條龍小學"]),
   );
@@ -451,6 +700,69 @@ function parseChscDetailPage(
 
   const summary =
     findMapValue(kv, ["辦學宗旨"]) ?? extractSectionSummary(html, "辦學宗旨");
+
+  const schoolEthos = findMapValue(kv, ["校風"])?.slice(0, 500);
+  const curriculumPlan = (
+    findMapValue(kv, ["校本課程", "學習和教學策略"]) ??
+    findMapValue(kv, ["小學教育課程更新重點的發展", "學校課程主要更新重點"])
+  )?.slice(0, 500);
+
+  // Activities & Campus Highlights
+  const activityParts: string[] = [];
+  if (kind === "SSP") {
+    const lwl = findMapValue(kv, ["全方位學習"]);
+    if (lwl) activityParts.push(lwl);
+    const otherHighlights = findLastRowValue(rows, ["其他"]);
+    if (otherHighlights) activityParts.push(otherHighlights);
+  } else {
+    const healthyLife = findMapValue(kv, ["健康校園生活"]);
+    if (healthyLife) activityParts.push(healthyLife);
+    const lastOther = findLastRowValue(rows, ["其他"]);
+    if (lastOther && lastOther !== otherFacilities) {
+      activityParts.push(lastOther);
+    }
+  }
+  const activities =
+    activityParts.length > 0
+      ? activityParts.join(" ").slice(0, 600)
+      : undefined;
+
+  // School hours & assessment (PSP) / admission (SSP)
+  let schoolHours: string | undefined;
+  let assessmentInfo: string | undefined;
+  let admissionInfo: string | undefined;
+  if (kind === "PSP") {
+    const startTime = findMapValue(kv, ["一般上學時間"]);
+    const endTime = findMapValue(kv, ["一般放學時間"]);
+    const daysPerWeek = findMapValue(kv, ["每週上學日數"]);
+    const periodsPerDay = findMapValue(kv, ["每日一般上課節數"]);
+    const hourParts: string[] = [];
+    if (startTime && endTime) hourParts.push(`${startTime} – ${endTime}`);
+    if (daysPerWeek && periodsPerDay) {
+      hourParts.push(`每週 ${daysPerWeek} 日・每日 ${periodsPerDay} 節`);
+    }
+    if (hourParts.length > 0) schoolHours = hourParts.join("（") + (hourParts.length > 1 ? "）" : "");
+
+    const testCount = rows.find((r) => r.key.includes("全年全科測驗次數"))?.val;
+    const examCount = rows.find((r) => r.key.includes("全年全科考試次數"))?.val;
+    const streaming = findMapValue(kv, ["分班安排"]);
+    const assessParts: string[] = [];
+    if (examCount || testCount) {
+      const t = testCount && /^\d+$/.test(testCount) ? `${testCount} 次測驗` : null;
+      const e = examCount && /^\d+$/.test(examCount) ? `${examCount} 次考試` : null;
+      const combo = [t, e].filter(Boolean).join("、");
+      if (combo) assessParts.push(`全年 ${combo}`);
+    }
+    if (streaming) assessParts.push(streaming);
+    if (assessParts.length > 0) assessmentInfo = assessParts.join("；").slice(0, 300);
+  } else {
+    admissionInfo = findMapValue(kv, ["中一入學"])?.slice(0, 450);
+  }
+
+  const transport = findMapValue(kv, [
+    "校車服務",
+    "直達學校的公共交通工具",
+  ])?.slice(0, 300);
 
   const payload: ProfilePayload = {
     source: kind,
@@ -464,12 +776,18 @@ function parseChscDetailPage(
     ...(supervisorName ? { supervisor_name: supervisorName } : {}),
     ...(tuitionFee ? { tuition_fee: tuitionFee } : {}),
     ...(moi ? { moi } : {}),
+    ...(languagePolicy ? { language_policy: languagePolicy } : {}),
     ...(area ? { area } : {}),
+    ...(classStructure ? { class_structure: classStructure } : {}),
     ...(totalClasses ? { total_classes: totalClasses } : {}),
     ...(teacherCount ? { teacher_count: teacherCount } : {}),
+    ...(teacherQualifications
+      ? { teacher_qualifications: teacherQualifications }
+      : {}),
     ...(classrooms ? { classrooms } : {}),
     ...(facilities.length > 0 ? { facilities } : {}),
     ...(specialRooms ? { special_rooms: specialRooms } : {}),
+    ...(otherFacilities ? { other_facilities: otherFacilities } : {}),
     ...(throughTrain || direct || nominated
       ? {
           linked_schools: {
@@ -480,6 +798,13 @@ function parseChscDetailPage(
         }
       : {}),
     ...(summary ? { summary } : {}),
+    ...(schoolEthos ? { school_ethos: schoolEthos } : {}),
+    ...(curriculumPlan ? { curriculum_plan: curriculumPlan } : {}),
+    ...(activities ? { activities } : {}),
+    ...(schoolHours ? { school_hours: schoolHours } : {}),
+    ...(assessmentInfo ? { assessment_info: assessmentInfo } : {}),
+    ...(admissionInfo ? { admission_info: admissionInfo } : {}),
+    ...(transport ? { transport } : {}),
   };
 
   return payload;
@@ -612,12 +937,22 @@ async function loadEdbKindergartenProfiles(): Promise<KgpIndex> {
       ? `${supervisorBase}${supervisorTitle ?? ""}`
       : undefined;
 
-    const halfFee = getCol(r, "收費水平全年_半日");
-    const fullFee = getCol(r, "收費水平全年_全日");
+    const formatKgpFee = (raw: string | undefined): string | undefined => {
+      if (!raw || raw === "沒有開辦") return undefined;
+      if (/^\d{3,7}$/.test(raw)) {
+        return `HK$${Number.parseInt(raw, 10).toLocaleString("en-US")}／年`;
+      }
+      return raw;
+    };
+    const halfFee = formatKgpFee(getCol(r, "收費水平全年_半日"));
+    const fullFee = formatKgpFee(getCol(r, "收費水平全年_全日"));
     const feeParts: string[] = [];
-    if (halfFee && halfFee !== "沒有開辦") feeParts.push(`半日：${halfFee}`);
-    if (fullFee && fullFee !== "沒有開辦") feeParts.push(`全日：${fullFee}`);
+    if (halfFee) feeParts.push(`半日：${halfFee}`);
+    if (fullFee) feeParts.push(`全日：${fullFee}`);
     const tuitionFee = feeParts.length > 0 ? feeParts.join("；") : undefined;
+
+    const rawQr = getCol(r, "質素評核報告_中文");
+    const qrReportUrl = rawQr?.match(/https?:\/\/[^\s"'<>]+/i)?.[0];
 
     const facilities: string[] = [];
     if (getCol(r, "戶外遊戲場地") === "有") facilities.push("戶外遊戲場地");
@@ -653,7 +988,7 @@ async function loadEdbKindergartenProfiles(): Promise<KgpIndex> {
       summary: getCol(r, "學校使命及抱負")?.slice(0, 600),
       curriculum_plan: getCol(r, "課程規劃")?.slice(0, 600),
       app_end_date: getCol(r, "結束申請日期"),
-      qr_report_url: getCol(r, "質素評核報告_中文"),
+      ...(qrReportUrl ? { qr_report_url: qrReportUrl } : {}),
     };
 
     if (schNo && locNo) {
@@ -676,28 +1011,37 @@ async function fetchPendingSchools(
   supabase: SupabaseClient,
   stage: SyncStage,
   limit: number,
+  options: { schoolFilter?: string; force?: boolean } = {},
 ): Promise<DbSchoolRow[]> {
   const cutoffIso = new Date(
     Date.now() - 30 * 24 * 60 * 60 * 1000,
   ).toISOString();
 
-  const allPending: DbSchoolRow[] = [];
+  const allPending: Array<DbSchoolRow & { aliases_text?: string | null }> = [];
   const chunkSize = 1000;
 
   for (let offset = 0; offset < 4000; offset += chunkSize) {
     let query = supabase
       .from("schools")
       .select(
-        "school_id,edb_reg_no,name_zh,name_en,category,district,address_zh,school_net,principal_name,moi,tuition_fee,app_end_date,progression_primary,progression_secondary,profile_data,profile_updated_at",
+        "school_id,edb_reg_no,name_zh,name_en,category,district,address_zh,school_net,principal_name,moi,tuition_fee,app_end_date,progression_primary,progression_secondary,profile_data,profile_updated_at,aliases_text",
       )
       .eq("is_active", true)
       .neq("edb_reg_no", "0")
-      .or(
-        `profile_data.is.null,profile_updated_at.is.null,profile_updated_at.lt.${cutoffIso}`,
-      )
       .order("profile_updated_at", { ascending: true, nullsFirst: true })
       .order("school_id", { ascending: true })
       .range(offset, offset + chunkSize - 1);
+
+    if (options.schoolFilter) {
+      const pattern = `%${options.schoolFilter}%`;
+      query = query.or(
+        `name_zh.ilike.${pattern},name_en.ilike.${pattern},aliases_text.ilike.${pattern}`,
+      );
+    } else if (!options.force) {
+      query = query.or(
+        `profile_data.is.null,profile_updated_at.is.null,profile_updated_at.lt.${cutoffIso}`,
+      );
+    }
 
     if (stage === "primary") {
       query = query.eq("category", "小學");
@@ -711,10 +1055,25 @@ async function fetchPendingSchools(
     if (error) {
       throw new Error(`Failed to fetch pending schools: ${error.message}`);
     }
-    const batch = (data ?? []) as DbSchoolRow[];
+    const batch = (data ?? []) as Array<
+      DbSchoolRow & { aliases_text?: string | null }
+    >;
     allPending.push(...batch);
     if (batch.length < chunkSize) break;
   }
+
+  // Prioritize popular schools with aliases first, then primary/secondary, then kindergartens.
+  allPending.sort((a, b) => {
+    const aHasAlias = Boolean(a.aliases_text?.trim());
+    const bHasAlias = Boolean(b.aliases_text?.trim());
+    if (aHasAlias !== bHasAlias) return aHasAlias ? -1 : 1;
+
+    const aUnSynced = !a.profile_data;
+    const bUnSynced = !b.profile_data;
+    if (aUnSynced !== bUnSynced) return aUnSynced ? -1 : 1;
+
+    return a.school_id.localeCompare(b.school_id);
+  });
 
   // Deduplicate kindergartens in the queue so one sync updates all sibling session rows.
   const seenKg = new Set<string>();
@@ -735,11 +1094,18 @@ async function fetchPendingSchools(
 
 async function main() {
   const startedAt = Date.now();
-  const { limit, stage, delayMs, dryRun } = parseCliArgs(process.argv.slice(2));
+  const { limit, stage, delayMs, dryRun, force, printJson, schoolFilter } =
+    parseCliArgs(process.argv.slice(2));
 
-  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseUrl =
+    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    (dryRun
+      ? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      : undefined);
 
   if (!supabaseUrl || !supabaseKey) {
     console.error(
@@ -757,10 +1123,13 @@ async function main() {
   });
 
   console.log(
-    `[sync] Starting EDB profile sync (stage=${stage}, limit=${limit || "ALL"}, delay=${delayMs}ms, dryRun=${dryRun})`,
+    `[sync] Starting EDB profile sync (stage=${stage}, limit=${limit || "ALL"}, delay=${delayMs}ms, dryRun=${dryRun}, force=${force}${schoolFilter ? `, school=${schoolFilter}` : ""})`,
   );
 
-  const pendingSchools = await fetchPendingSchools(supabase, stage, limit);
+  const pendingSchools = await fetchPendingSchools(supabase, stage, limit, {
+    schoolFilter,
+    force,
+  });
   console.log(`[sync] Found ${pendingSchools.length} schools queued for sync.`);
 
   if (pendingSchools.length === 0) {
@@ -875,6 +1244,21 @@ async function main() {
         }
       }
 
+      if (printJson) {
+        console.log(
+          JSON.stringify(
+            {
+              school_id: school.school_id,
+              name_zh: school.name_zh,
+              category: school.category,
+              updatePatch,
+            },
+            null,
+            2,
+          ),
+        );
+      }
+
       if (!dryRun) {
         if (
           (school.category === "幼稚園" ||
@@ -901,7 +1285,7 @@ async function main() {
       updated += 1;
       if (updated <= 10 || updated % 25 === 0) {
         console.log(
-          `[sync] OK ${label} (${profile.source}, founded=${profile.founded_year ?? "-"}, net=${profile.school_net ?? "-"})`,
+          `[sync] OK ${label} (${profile.source}, founded=${profile.founded_year ?? "-"}, net=${profile.school_net ?? "-"}, classes=${profile.total_classes ?? "-"}, moi=${profile.moi ?? "-"})`,
         );
       }
 
