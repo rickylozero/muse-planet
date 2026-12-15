@@ -970,22 +970,48 @@ export async function suggestSchools(
 
   try {
     const stage = normalizeStageParam(rawCategory);
-    let query = supabase
+
+    // Run a dedicated case-insensitive alias query in parallel so short aliases
+    // (e.g., "ec", "dbs", "qc") are never crowded out by general limit(40) hits.
+    let aliasQuery = supabase
+      .from("schools")
+      .select(SCHOOL_SUGGEST_COLUMNS)
+      .eq("is_active", true)
+      .neq("edb_reg_no", "0")
+      .ilike("aliases_text", `%${keyword}%`);
+    aliasQuery = applyStageFilter(aliasQuery, stage);
+
+    let generalQuery = supabase
       .from("schools")
       .select(SCHOOL_SUGGEST_COLUMNS)
       .eq("is_active", true)
       .neq("edb_reg_no", "0");
+    generalQuery = applyStageFilter(generalQuery, stage);
+    generalQuery = applyKeywordFilter(generalQuery, keyword);
 
-    query = applyStageFilter(query, stage);
-    query = applyKeywordFilter(query, keyword);
+    const [aliasRes, generalRes] = await Promise.all([
+      aliasQuery
+        .order("name_zh", { ascending: true, nullsFirst: false })
+        .limit(20),
+      generalQuery
+        .order("name_zh", { ascending: true, nullsFirst: false })
+        .limit(40),
+    ]);
 
-    const { data, error } = await query
-      .order("name_zh", { ascending: true, nullsFirst: false })
-      .limit(40);
+    if (aliasRes.error && generalRes.error) return [];
 
-    if (error || !data) return [];
+    const combinedRows: unknown[] = [];
+    const seenIds = new Set<string>();
+    for (const row of [...(aliasRes.data ?? []), ...(generalRes.data ?? [])]) {
+      const rec = asRecord(row);
+      const id = cleanText(rec?.school_id);
+      if (id && !seenIds.has(id)) {
+        seenIds.add(id);
+        combinedRows.push(row);
+      }
+    }
 
-    const normalized = data
+    const normalized = combinedRows
       .map(normalizeSchoolRow)
       .filter((item): item is SchoolRecord => item !== null);
     const merged = mergeSchoolRecords(normalized);
