@@ -7,17 +7,21 @@ import {
   ArrowUpRight,
   Award,
   BadgeCheck,
+  BarChart3,
   BookOpenText,
   Bus,
   CalendarClock,
   CalendarDays,
+  CheckCircle2,
   ChevronRight,
+  ClipboardCheck,
   Compass,
   ExternalLink,
   FileText,
   Globe,
   GraduationCap,
   HeartHandshake,
+  Info,
   Layers,
   Link2,
   MapPin,
@@ -119,6 +123,191 @@ function getDisplayGradeSpan(school: SchoolRecord): string | null {
   if (school.stageKey === "secondary") return "中一至中六";
   if (school.stageKey === "kindergarten") return "幼兒班至高班（K1–K3）";
   return null;
+}
+
+function splitPrincipalName(raw: string): {
+  name: string;
+  qualification: string | null;
+} {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^([^（(]+?)\s*[（(](.+)[)）]$/);
+  if (match && match[1].trim().length >= 2) {
+    return {
+      name: match[1].trim(),
+      qualification: match[2].trim(),
+    };
+  }
+  return { name: trimmed, qualification: null };
+}
+
+type BarChartMetric = {
+  label: string;
+  percent: number;
+  tone: SchoolBadgeTone;
+};
+
+function parseTeacherQualificationBars(raw?: string | null): BarChartMetric[] {
+  if (!raw) return [];
+  const items: BarChartMetric[] = [];
+  const parts = raw
+    .split(/[・·;；\n]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  for (const part of parts) {
+    const match = part.match(/^(.+?)\s*(\d{1,3}(?:\.\d+)?)\s*%$/);
+    if (!match) continue;
+    const label = match[1].trim();
+    const percent = Math.min(100, Math.max(0, Number.parseFloat(match[2])));
+    if (!label || !Number.isFinite(percent)) continue;
+
+    let tone: SchoolBadgeTone = "sage";
+    if (label.includes("學士")) tone = "ocean";
+    else if (label.includes("碩士") || label.includes("博士")) tone = "indigo";
+    else if (label.includes("特殊教育")) tone = "apricot";
+    else if (label.includes("年資") || label.includes("10")) tone = "terracotta";
+
+    items.push({ label, percent, tone });
+  }
+
+  return items;
+}
+
+type S1PathwayBadge = {
+  label: string;
+  active: boolean;
+  tone: "sage" | "ocean" | "apricot" | "neutral";
+};
+
+type ParsedS1Admission = {
+  pathways: S1PathwayBadge[];
+  weights: BarChartMetric[];
+  note: string | null;
+};
+
+const WEIGHT_TONES: ReadonlyArray<SchoolBadgeTone> = [
+  "sage",
+  "ocean",
+  "apricot",
+  "indigo",
+  "terracotta",
+];
+
+function cleanWeightLabel(raw: string): string {
+  let text = raw
+    .replace(
+      /^.*?(?:中一自行分配學位)?(?:收生準則及比重|收生準則|收生標準|甄選準則|甄選面試評分|收生評分|評分標準|取錄準則)[：:]\s*/u,
+      "",
+    )
+    .replace(/^.*?(?:小學時表現|面見之表現)[：:]\s*/u, (m) =>
+      m.includes("面見") ? "面試表現" : "",
+    )
+    .replace(
+      /^(?:[（(]?\d+[)）]?[.、．\s]+|[一二三四五六七八九十]+[、.．]\s*|[-•·]\s*)/u,
+      "",
+    )
+    .replace(/^(?:及|和|以及|並以|本校以申請人之|由教育局提供的?|教育局頒佈之|申請學生的?)\s*/u, "")
+    .replace(/[：:（(\s佔約]+$/u, "")
+    .trim();
+
+  // Strip stray leading punctuation
+  text = text.replace(/^[，,、；;。.：\s]+/, "").trim();
+  return text;
+}
+
+function parseS1AdmissionInfo(raw?: string | null): ParsedS1Admission | null {
+  if (!raw?.trim()) return null;
+  const text = raw.trim();
+
+  const pathways: S1PathwayBadge[] = [];
+  if (/不接受[^。；]*自行分配學位/.test(text)) {
+    pathways.push({
+      label: "不接受自行分配學位",
+      active: false,
+      tone: "neutral",
+    });
+  } else if (/接受[^。；]*自行分配學位/.test(text)) {
+    pathways.push({
+      label: "接受中一自行分配學位",
+      active: true,
+      tone: "sage",
+    });
+  } else if (/自行收生/.test(text)) {
+    pathways.push({
+      label: "直資／私立自行收生",
+      active: true,
+      tone: "apricot",
+    });
+  }
+
+  if (/不參加[^。；]*統一派位/.test(text)) {
+    pathways.push({
+      label: "不參加統一派位（直資／私立）",
+      active: false,
+      tone: "apricot",
+    });
+  } else if (/參加[^。；]*統一派位/.test(text)) {
+    pathways.push({
+      label: "參加中一統一派位",
+      active: true,
+      tone: "ocean",
+    });
+  }
+
+  // Remove standard EDB pathway boilerplate to isolate actual criteria & notes
+  const detailText = text
+    .replace(/本校(?:不)?接受中一自行分配學位申請[。.]?\s*/gu, "")
+    .replace(
+      /本校(?:不)?參加中學學位分配辦法的統一派位(?:[（(][^）)]*[）)])?[。.]?\s*/gu,
+      "",
+    )
+    .trim();
+
+  // Extract percentage-weighted criteria from detailText
+  const cleanedForWeights = detailText.replace(
+    /預留不多於\s*\d+\s*%[^。；;]*[。；;]?/gu,
+    "",
+  );
+
+  const candidates: Array<{ label: string; percent: number }> = [];
+  const weightRegex =
+    /([^。；;、,，\n]+?)\s*[（(]?\s*佔?\s*(\d{1,3})\s*%\s*[)）]?/gu;
+  let match: RegExpExecArray | null;
+  while ((match = weightRegex.exec(cleanedForWeights)) !== null) {
+    const percent = Number.parseInt(match[2], 10);
+    if (!Number.isFinite(percent) || percent <= 0 || percent > 100) continue;
+    const label = cleanWeightLabel(match[1]);
+    if (!label || label.length > 40) continue;
+    if (/預留|學位作為/.test(label)) continue;
+    candidates.push({ label, percent });
+  }
+
+  // Keep a single clean group summing near 100% (handles schools listing two separate 100% stages)
+  const selected: Array<{ label: string; percent: number }> = [];
+  let runningSum = 0;
+  for (const item of candidates) {
+    if (runningSum >= 95 && runningSum <= 105) break;
+    if (runningSum + item.percent > 105 && selected.length >= 2) break;
+    selected.push(item);
+    runningSum += item.percent;
+  }
+
+  const weights: BarChartMetric[] =
+    selected.length >= 2 && runningSum >= 80 && runningSum <= 105
+      ? selected
+          .sort((a, b) => b.percent - a.percent)
+          .map((item, idx) => ({
+            label: item.label,
+            percent: item.percent,
+            tone: WEIGHT_TONES[idx % WEIGHT_TONES.length],
+          }))
+      : [];
+
+  return {
+    pathways,
+    weights,
+    note: detailText || null,
+  };
 }
 
 /**
@@ -610,14 +799,18 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           },
         ]
       : []),
-    ...(profile?.supervisor_name
-      ? [
-          {
-            key: "supervisor",
-            label: "校監／校管會主席",
-            value: profile.supervisor_name,
-          },
-        ]
+    ...(school.principalName
+      ? (() => {
+          const parsedPrincipal = splitPrincipalName(school.principalName);
+          return [
+            {
+              key: "principal",
+              label: "校長",
+              value: parsedPrincipal.name,
+              sublabel: parsedPrincipal.qualification,
+            },
+          ];
+        })()
       : []),
     ...(profile?.area
       ? [{ key: "area", label: "校園佔地面積", value: profile.area }]
@@ -630,6 +823,11 @@ export default async function SchoolDetailPage({ params }: PageProps) {
   // =========================================================================
   // Section 2: 教學與規模 (Academics, Classes, Teachers & Fees)
   // =========================================================================
+  const teacherQualBars = parseTeacherQualificationBars(
+    profile?.teacher_qualifications,
+  );
+  const s1Admission = parseS1AdmissionInfo(profile?.admission_info);
+
   const tuitionDisplay =
     school.tuitionFee ??
     (profile?.join_kg_scheme === "有參加"
@@ -729,7 +927,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           },
         ]
       : []),
-    ...(profile?.teacher_qualifications
+    ...(profile?.teacher_qualifications && teacherQualBars.length === 0
       ? [
           {
             key: "teacher_quals",
@@ -749,20 +947,12 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           },
         ]
       : []),
-    ...(profile?.admission_info
-      ? [
-          {
-            key: "admission",
-            label: "中一入學收生安排",
-            value: profile.admission_info,
-            fullWidth: true,
-          },
-        ]
-      : []),
   ];
 
   const hasAcademicsSection = Boolean(
     academicsRows.length > 0 ||
+      teacherQualBars.length > 0 ||
+      s1Admission ||
       profile?.language_policy ||
       profile?.curriculum_plan,
   );
@@ -1027,6 +1217,161 @@ export default async function SchoolDetailPage({ params }: PageProps) {
 
             <div className="school-profile-card">
               <SpecGrid rows={academicsRows} />
+
+              {teacherQualBars.length > 0 ? (
+                <div
+                  className="school-chart-panel"
+                  aria-label="教師學歷與年資比例圖表"
+                >
+                  <div className="school-chart-head">
+                    <h3 className="school-chart-title">
+                      <BarChart3 size={16} strokeWidth={2} aria-hidden="true" />
+                      <span>教師學歷與年資</span>
+                    </h3>
+                    <span className="school-chart-caption">
+                      佔全校教師人數百分比
+                    </span>
+                  </div>
+
+                  <div className="school-bar-list">
+                    {teacherQualBars.map((item) => (
+                      <div className="school-bar-row" key={item.label}>
+                        <div className="school-bar-meta">
+                          <span className="school-bar-label">
+                            <span
+                              className={`school-bar-dot school-bar-dot--${item.tone}`}
+                              aria-hidden="true"
+                            />
+                            <span>{item.label}</span>
+                          </span>
+                          <span className="school-bar-pct">
+                            {item.percent}%
+                          </span>
+                        </div>
+                        <div
+                          className="school-bar-track"
+                          role="progressbar"
+                          aria-label={item.label}
+                          aria-valuenow={item.percent}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className={`school-bar-fill school-bar-fill--${item.tone}`}
+                            style={{ width: `${item.percent}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {s1Admission ? (
+                <div
+                  className="school-chart-panel"
+                  aria-label="中一入學收生安排與比重"
+                >
+                  <div className="school-chart-head">
+                    <h3 className="school-chart-title">
+                      <ClipboardCheck
+                        size={16}
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                      <span>中一入學收生安排</span>
+                    </h3>
+                    {s1Admission.weights.length > 0 ? (
+                      <span className="school-chart-caption">
+                        收生準則參考比重
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {s1Admission.pathways.length > 0 ? (
+                    <div
+                      className="school-admission-pathways"
+                      aria-label="派位途徑"
+                    >
+                      {s1Admission.pathways.map((pathway) => (
+                        <span
+                          key={pathway.label}
+                          className={`school-pathway-badge school-pathway-badge--${pathway.tone}`}
+                        >
+                          {pathway.active ? (
+                            <CheckCircle2
+                              size={14}
+                              strokeWidth={2.2}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Info
+                              size={14}
+                              strokeWidth={2.2}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{pathway.label}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {s1Admission.weights.length > 0 ? (
+                    <>
+                      <div
+                        className="school-stacked-bar"
+                        aria-hidden="true"
+                      >
+                        {s1Admission.weights.map((item) => (
+                          <div
+                            key={item.label}
+                            className={`school-stacked-seg school-stacked-seg--${item.tone}`}
+                            style={{ width: `${item.percent}%` }}
+                            title={`${item.label} ${item.percent}%`}
+                          />
+                        ))}
+                      </div>
+
+                      <div className="school-bar-list school-bar-list--single">
+                        {s1Admission.weights.map((item) => (
+                          <div className="school-bar-row" key={item.label}>
+                            <div className="school-bar-meta">
+                              <span className="school-bar-label">
+                                <span
+                                  className={`school-bar-dot school-bar-dot--${item.tone}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{item.label}</span>
+                              </span>
+                              <span className="school-bar-pct">
+                                {item.percent}%
+                              </span>
+                            </div>
+                            <div
+                              className="school-bar-track"
+                              role="progressbar"
+                              aria-label={item.label}
+                              aria-valuenow={item.percent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                            >
+                              <div
+                                className={`school-bar-fill school-bar-fill--${item.tone}`}
+                                style={{ width: `${item.percent}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+
+                  {s1Admission.note ? (
+                    <p className="school-admission-note">{s1Admission.note}</p>
+                  ) : null}
+                </div>
+              ) : null}
 
               {profile?.language_policy ? (
                 <div className="school-profile-block">
