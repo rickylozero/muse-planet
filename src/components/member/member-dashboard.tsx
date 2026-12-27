@@ -645,7 +645,7 @@ export function MemberDashboard({
         </form>
       </section>
 
-      {/* Section D: Phase 2 Learning Modules Coming Soon */}
+      {/* Section D: Interactive Learning Modules */}
       <section
         className="member-section"
         aria-labelledby="member-phase2-heading"
@@ -656,25 +656,34 @@ export function MemberDashboard({
               <Sparkles size={18} strokeWidth={2} aria-hidden="true" />
             </span>
             <div>
-              <p className="school-section-kicker">COMING IN PHASE 2</p>
-              <h2 id="member-phase2-heading">即將推出：互動親子學習模組</h2>
+              <p className="school-section-kicker">INTERACTIVE LEARNING</p>
+              <h2 id="member-phase2-heading">互動親子學習模組</h2>
             </div>
           </div>
         </div>
 
         <div className="member-coming-grid">
-          <div className="member-coming-card">
+          <Link
+            href="/learn/dictation"
+            className="member-coming-card member-coming-card--live"
+          >
             <div className="member-coming-head">
               <span className="member-coming-icon member-coming-icon--sage">
                 <BookOpen size={18} strokeWidth={2} aria-hidden="true" />
               </span>
-              <span className="member-coming-badge">即將推出</span>
+              <span className="member-coming-badge member-coming-badge--live">
+                已推出 · 立即使用
+              </span>
             </div>
-            <h3>英文默書溫習器</h3>
+            <h3>互動英文學習與默書溫習室</h3>
             <p>
-              家長輸入課文生字表即可自動生成發音朗讀、分階段串字練習與錯題溫習記錄，輕鬆陪孩子準備每週默書。
+              內置免費英式／美式語音朗讀，提供呈分試 Verb Table、作文搶分升級字、串字陷阱、面試金句、錯題重溫本及會員自訂默書庫。
             </p>
-          </div>
+            <span className="member-live-cta">
+              <span>進入默書溫習室</span>
+              <ArrowRight size={15} strokeWidth={2.1} aria-hidden="true" />
+            </span>
+          </Link>
 
           <div className="member-coming-card">
             <div className="member-coming-head">

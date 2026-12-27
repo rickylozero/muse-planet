@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowUpRight, CalendarDays, Menu, Orbit } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Headphones, Menu, Orbit } from "lucide-react";
 import { MemberNavMenu } from "@/components/member/member-nav-menu";
 import { WeatherWidget } from "@/components/weather-widget";
 
@@ -7,13 +7,14 @@ const navigation: ReadonlyArray<{
   href: string;
   label: string;
   isEvents?: boolean;
+  isLearn?: boolean;
 }> = [
   { href: "/#today", label: "每日快訊" },
   { href: "/#edb", label: "焦點資訊" },
   { href: "/schools", label: "全港學校" },
   { href: "/schools/events", label: "開放日時間表", isEvents: true },
+  { href: "/learn/dictation", label: "英文默書", isLearn: true },
   { href: "/#topics", label: "主題探索" },
-  { href: "/#promise", label: "平台理念" },
 ];
 
 export function SiteHeader() {
@@ -36,12 +37,20 @@ export function SiteHeader() {
         <nav className="top-nav" aria-label="主要導覽">
           {navigation.map((item) => (
             <Link
-              className={item.isEvents ? "nav-link nav-link--events" : "nav-link"}
+              className={
+                item.isEvents
+                  ? "nav-link nav-link--events"
+                  : item.isLearn
+                    ? "nav-link nav-link--learn"
+                    : "nav-link"
+              }
               href={item.href}
               key={item.href}
             >
               {item.isEvents ? (
                 <CalendarDays size={14} strokeWidth={2.1} aria-hidden="true" />
+              ) : item.isLearn ? (
+                <Headphones size={14} strokeWidth={2.1} aria-hidden="true" />
               ) : null}
               <span>{item.label}</span>
             </Link>
@@ -67,13 +76,17 @@ export function SiteHeader() {
                 className={
                   item.isEvents
                     ? "mobile-nav-link mobile-nav-link--events"
-                    : "mobile-nav-link"
+                    : item.isLearn
+                      ? "mobile-nav-link mobile-nav-link--learn"
+                      : "mobile-nav-link"
                 }
                 href={item.href}
                 key={item.href}
               >
                 {item.isEvents ? (
                   <CalendarDays size={15} strokeWidth={2.1} aria-hidden="true" />
+                ) : item.isLearn ? (
+                  <Headphones size={15} strokeWidth={2.1} aria-hidden="true" />
                 ) : null}
                 <span>{item.label}</span>
               </Link>
