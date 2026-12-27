@@ -13,7 +13,10 @@ import { SchoolEventsExplorer } from "@/components/school-events-explorer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getTodayHkIsoDate } from "@/lib/school-events";
-import { getAllUpcomingSchoolEvents } from "@/lib/school-events-server";
+import {
+  getAllAcademicYearSchoolEvents,
+  getAllUpcomingSchoolEvents,
+} from "@/lib/school-events-server";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const events = await getAllUpcomingSchoolEvents();
   const titleText =
     "2026-2027 全港學校開放日及簡介會時間表｜幼稚園・小學・中學｜沐智星球";
-  const description = `即時整理全港 18 區幼稚園、小學及中學最新開放日、入學簡介會及報名截止時間表（目前收錄 ${events.length} 項即將舉行活動），支援按月份、地區、學校階段篩選及一鍵加入 Google 日曆。`;
+  const description = `即時整理全港 18 區幼稚園、小學及中學最新開放日、入學簡介會、報名截止及面試時間表（目前收錄 ${events.length} 項即將舉行活動），支援按月份、地區、學校階段篩選及一鍵加入 Google 日曆。`;
 
   return {
     title: { absolute: titleText },
@@ -53,15 +56,16 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function SchoolEventsPage() {
-  const events = await getAllUpcomingSchoolEvents();
+  const { upcoming: events, past: pastEvents } =
+    await getAllAcademicYearSchoolEvents();
   const todayIso = getTodayHkIsoDate();
 
   const openDayCount = events.filter((e) => e.eventType === "open_day").length;
   const infoSessionCount = events.filter(
     (e) => e.eventType === "info_session",
   ).length;
-  const deadlineCount = events.filter(
-    (e) => e.eventType === "admission_deadline",
+  const deadlineOrInterviewCount = events.filter(
+    (e) => e.eventType === "admission_deadline" || e.eventType === "interview",
   ).length;
 
   const siteOrigin = (
@@ -128,7 +132,7 @@ export default async function SchoolEventsPage() {
               全港學校開放日及簡介會時間表
             </h1>
             <p className="landing-hero-desc">
-              按日期由近至遠彙整香港幼稚園、小學及中學開放日、入學簡介會與報名截止日期。支援即時篩選月份、18 區與階段，並可一鍵加入 Google 日曆提醒，避免錯失重要升學檔期。
+              按日期由近至遠彙整香港幼稚園、小學及中學開放日、入學簡介會、報名截止及面試日程。支援即時篩選月份、18 區與階段，並可切換查閱本學年已舉行紀錄作來年參考。
             </p>
 
             <div className="landing-kpi-grid" aria-label="近期活動統計">
@@ -167,8 +171,8 @@ export default async function SchoolEventsPage() {
                   <Clock3 size={18} strokeWidth={2} aria-hidden="true" />
                 </span>
                 <div>
-                  <p className="landing-kpi-value">{deadlineCount}</p>
-                  <p className="landing-kpi-label">報名截止提醒</p>
+                  <p className="landing-kpi-value">{deadlineOrInterviewCount}</p>
+                  <p className="landing-kpi-label">報名截止／面試提醒</p>
                 </div>
               </div>
             </div>
@@ -195,7 +199,11 @@ export default async function SchoolEventsPage() {
             </div>
           </div>
 
-          <SchoolEventsExplorer events={events} todayIso={todayIso} />
+          <SchoolEventsExplorer
+            events={events}
+            pastEvents={pastEvents}
+            todayIso={todayIso}
+          />
         </section>
       </main>
 

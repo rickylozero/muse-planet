@@ -8,6 +8,7 @@ import {
   CalendarPlus,
   Clock3,
   ExternalLink,
+  History,
   MapPin,
   RotateCcw,
   Search,
@@ -47,29 +48,37 @@ const TYPE_OPTIONS: ReadonlyArray<{
 
 export function SchoolEventsExplorer({
   events,
+  pastEvents = [],
   todayIso,
 }: {
   events: SchoolEventRecord[];
+  pastEvents?: SchoolEventRecord[];
   todayIso: string;
 }) {
+  const [showPast, setShowPast] = useState<boolean>(false);
   const [month, setMonth] = useState<string>("all");
   const [district, setDistrict] = useState<string>("all");
   const [stage, setStage] = useState<string>("all");
   const [eventType, setEventType] = useState<"all" | SchoolEventType>("all");
   const [keyword, setKeyword] = useState<string>("");
 
+  const activePool = useMemo(
+    () => (showPast ? [...events, ...pastEvents] : events),
+    [events, pastEvents, showPast],
+  );
+
   const monthOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const ev of events) {
+    for (const ev of activePool) {
       const m = formatEventMonthKey(ev.eventDate);
       if (m) set.add(m);
     }
     return Array.from(set).sort();
-  }, [events]);
+  }, [activePool]);
 
   const filtered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return events.filter((ev) => {
+    return activePool.filter((ev) => {
       if (month !== "all" && formatEventMonthKey(ev.eventDate) !== month) {
         return false;
       }
@@ -96,7 +105,7 @@ export function SchoolEventsExplorer({
       }
       return true;
     });
-  }, [events, month, district, stage, eventType, keyword]);
+  }, [activePool, month, district, stage, eventType, keyword]);
 
   const hasFilters =
     month !== "all" ||
@@ -198,35 +207,58 @@ export function SchoolEventsExplorer({
 
         <div className="landing-result-bar">
           <p>
-            找到 <strong>{filtered.length}</strong> 項即將舉行的學校活動
-            {hasFilters ? `（共收錄 ${events.length} 項）` : ""}
+            找到 <strong>{filtered.length}</strong> 項
+            {showPast ? "本學年（含已舉行）" : "即將舉行"}學校活動
+            {hasFilters ? `（共 ${activePool.length} 項）` : ""}
           </p>
-          {hasFilters ? (
+
+          <div className="landing-result-actions">
             <button
               type="button"
-              className="landing-reset-btn"
-              onClick={resetAll}
+              className={`events-past-toggle${showPast ? " is-active" : ""}`}
+              aria-pressed={showPast}
+              onClick={() => setShowPast((prev) => !prev)}
             >
-              <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
-              <span>重設篩選</span>
+              <History size={13} strokeWidth={2.1} aria-hidden="true" />
+              <span>
+                顯示本學年已舉行紀錄
+                {pastEvents.length > 0 ? `（${pastEvents.length}）` : ""}
+              </span>
             </button>
-          ) : null}
+
+            {hasFilters ? (
+              <button
+                type="button"
+                className="landing-reset-btn"
+                onClick={resetAll}
+              >
+                <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                <span>重設篩選</span>
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
 
       {filtered.length > 0 ? (
         <div className="events-timeline-grid">
           {filtered.map((ev) => {
+            const isPast = Boolean(ev.eventDate && ev.eventDate < todayIso);
             const typeMeta = getEventTypeMeta(ev.eventType);
-            const countdown = getEventCountdownLabel(ev.eventDate, todayIso);
+            const countdown = isPast
+              ? null
+              : getEventCountdownLabel(ev.eventDate, todayIso);
             const dateDisplay = formatEventDateZh(ev.eventDate);
             const deadlineDisplay = formatEventDateZh(ev.registrationDeadline);
-            const gcalUrl = buildGoogleCalendarUrl(ev);
+            const gcalUrl = isPast ? null : buildGoogleCalendarUrl(ev);
             const officialUrl = ev.registrationUrl ?? ev.sourceUrl;
             const stageTone = ev.stageKey ? getStageTone(ev.stageKey) : "neutral";
 
             return (
-              <article key={ev.id} className="event-card">
+              <article
+                key={ev.id}
+                className={`event-card${isPast ? " event-card--past" : ""}`}
+              >
                 <div className="event-card-top">
                   <div className="event-card-badges">
                     <span
@@ -249,7 +281,9 @@ export function SchoolEventsExplorer({
                     ) : null}
                   </div>
 
-                  {countdown ? (
+                  {isPast ? (
+                    <span className="event-past-badge">已舉行（參考）</span>
+                  ) : countdown ? (
                     <span className="event-countdown-pill">
                       <Sparkles size={11} strokeWidth={2.2} aria-hidden="true" />
                       <span>{countdown}</span>
@@ -347,7 +381,7 @@ export function SchoolEventsExplorer({
       ) : (
         <div className="landing-empty-state">
           <p>
-            {events.length === 0
+            {activePool.length === 0
               ? "目前暫未有即將舉行的學校開放日或簡介會紀錄，歡迎稍後再回來查閱。"
               : "暫時沒有符合上述篩選條件的開放日或簡介會活動。"}
           </p>
@@ -358,7 +392,7 @@ export function SchoolEventsExplorer({
               onClick={resetAll}
             >
               <RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
-              <span>顯示全部即將舉行活動</span>
+              <span>顯示全部活動</span>
             </button>
           ) : null}
         </div>

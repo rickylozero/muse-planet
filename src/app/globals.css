@@ -8994,6 +8994,141 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   }
 }
 
+.events-past-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid #d7e3e0;
+  background: #f8fbfa;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.events-past-toggle:hover {
+  background: #edf5f1;
+  color: var(--forest-deep);
+}
+
+.events-past-toggle.is-active {
+  background: #fdf5e8;
+  border-color: rgb(184 115 51 / 36%);
+  color: #884a14;
+}
+
+.event-card--past {
+  border-color: #e2e8e6;
+  background: #fafcfb;
+  opacity: 0.92;
+}
+
+.event-past-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eef2f1;
+  border: 1px solid #d7e0de;
+  color: #5b6b66;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.school-past-events-details {
+  margin-top: 12px;
+  border-radius: 18px;
+  border: 1px solid #e2ece9;
+  background: #f9fcfb;
+  overflow: hidden;
+}
+
+.school-past-events-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 18px;
+  color: #52645e;
+  font-size: 13.5px;
+  font-weight: 720;
+  cursor: pointer;
+  list-style: none;
+}
+
+.school-past-events-summary::-webkit-details-marker {
+  display: none;
+}
+
+.school-past-events-summary-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.school-past-events-chevron {
+  transition: transform 160ms ease;
+}
+
+.school-past-events-details[open] .school-past-events-chevron {
+  transform: rotate(180deg);
+}
+
+.school-past-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 18px 16px;
+}
+
+.school-past-event-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #e6eeec;
+  background: #ffffff;
+}
+
+.school-past-event-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.school-past-event-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.school-past-event-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--forest-deep);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  width: fit-content;
+}
+
+.school-past-event-link:hover {
+  text-decoration: underline;
+}
+
 
 
 

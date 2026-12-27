@@ -130,6 +130,80 @@ function mapEventRow(
   };
 }
 
+export function getAcademicYearStartIso(
+  todayIso = getTodayHkIsoDate(),
+): string {
+  const [y, m] = todayIso.split("-").map((n) => Number.parseInt(n, 10));
+  const startYear = m >= 9 ? y : y - 1;
+  return `${startYear}-09-01`;
+}
+
+export async function getAcademicYearEventsForSchool(
+  schoolId: string,
+  schoolFallback?: {
+    nameZh: string;
+    nameEn: string | null;
+    district: string | null;
+    schoolNet: string | null;
+    stageKey: SchoolRecord["stageKey"];
+    stageLabel: string;
+    financeType: string | null;
+    addressZh: string | null;
+  },
+): Promise<{ upcoming: SchoolEventRecord[]; past: SchoolEventRecord[] }> {
+  const supabase = getEventsSupabaseClient();
+  if (!supabase || !schoolId) return { upcoming: [], past: [] };
+
+  try {
+    const today = getTodayHkIsoDate();
+    const academicStart = getAcademicYearStartIso(today);
+    const { data, error } = await supabase
+      .from("school_events")
+      .select(
+        "id,school_id,school_name_raw,title,event_type,event_date,event_time,registration_deadline,registration_url,source_url,summary",
+      )
+      .eq("school_id", schoolId)
+      .gte("event_date", academicStart)
+      .order("event_date", { ascending: true })
+      .limit(24);
+
+    if (error || !data) {
+      return { upcoming: [], past: [] };
+    }
+
+    const mapped = data
+      .map((row) => {
+        const item = mapEventRow(row);
+        if (!item) return null;
+        if (schoolFallback) {
+          return {
+            ...item,
+            schoolNameZh: schoolFallback.nameZh,
+            schoolNameEn: schoolFallback.nameEn,
+            district: schoolFallback.district,
+            schoolNet: schoolFallback.schoolNet,
+            stageKey: schoolFallback.stageKey,
+            stageLabel: schoolFallback.stageLabel,
+            financeType: schoolFallback.financeType,
+            addressZh: schoolFallback.addressZh,
+          };
+        }
+        return item;
+      })
+      .filter((item): item is SchoolEventRecord => item !== null);
+
+    const upcoming = mapped.filter((e) => e.eventDate && e.eventDate >= today);
+    const past = mapped
+      .filter((e) => e.eventDate && e.eventDate < today)
+      .reverse();
+
+    return { upcoming, past };
+  } catch (err) {
+    console.error("[school-events] getAcademicYearEventsForSchool failed", err);
+    return { upcoming: [], past: [] };
+  }
+}
+
 export async function getUpcomingEventsForSchool(
   schoolId: string,
   schoolFallback?: {
@@ -143,98 +217,79 @@ export async function getUpcomingEventsForSchool(
     addressZh: string | null;
   },
 ): Promise<SchoolEventRecord[]> {
-  const supabase = getEventsSupabaseClient();
-  if (!supabase || !schoolId) return [];
-
-  try {
-    const today = getTodayHkIsoDate();
-    const { data, error } = await supabase
-      .from("school_events")
-      .select(
-        "id,school_id,school_name_raw,title,event_type,event_date,event_time,registration_deadline,registration_url,source_url,summary",
-      )
-      .eq("school_id", schoolId)
-      .gte("event_date", today)
-      .order("event_date", { ascending: true })
-      .limit(12);
-
-    if (error || !data) {
-      return [];
-    }
-
-    return data
-      .map((row) => {
-        const mapped = mapEventRow(row);
-        if (!mapped) return null;
-        if (schoolFallback) {
-          return {
-            ...mapped,
-            schoolNameZh: schoolFallback.nameZh,
-            schoolNameEn: schoolFallback.nameEn,
-            district: schoolFallback.district,
-            schoolNet: schoolFallback.schoolNet,
-            stageKey: schoolFallback.stageKey,
-            stageLabel: schoolFallback.stageLabel,
-            financeType: schoolFallback.financeType,
-            addressZh: schoolFallback.addressZh,
-          };
-        }
-        return mapped;
-      })
-      .filter((item): item is SchoolEventRecord => item !== null);
-  } catch (err) {
-    console.error("[school-events] getUpcomingEventsForSchool failed", err);
-    return [];
-  }
+  const { upcoming } = await getAcademicYearEventsForSchool(
+    schoolId,
+    schoolFallback,
+  );
+  return upcoming;
 }
 
-async function fetchAllUpcomingEventsUncached(): Promise<SchoolEventRecord[]> {
+async function fetchAcademicYearEventsUncached(): Promise<{
+  upcoming: SchoolEventRecord[];
+  past: SchoolEventRecord[];
+}> {
   const supabase = getEventsSupabaseClient();
-  if (!supabase) return [];
+  if (!supabase) return { upcoming: [], past: [] };
 
   try {
     const today = getTodayHkIsoDate();
+    const academicStart = getAcademicYearStartIso(today);
     const { data, error } = await supabase
       .from("school_events")
       .select(
         "id,school_id,school_name_raw,title,event_type,event_date,event_time,registration_deadline,registration_url,source_url,summary,schools(school_id,name_zh,name_en,category,finance_type,district,school_net,address_zh,metadata)",
       )
-      .gte("event_date", today)
+      .gte("event_date", academicStart)
       .order("event_date", { ascending: true })
       .order("created_at", { ascending: false })
-      .limit(300);
+      .limit(500);
 
     if (error || !data) {
-      console.error("[school-events] fetchAllUpcomingEvents failed", {
+      console.error("[school-events] fetchAcademicYearEvents failed", {
         code: error?.code,
         message: error?.message,
       });
-      return [];
+      return { upcoming: [], past: [] };
     }
 
-    return data
+    const mapped = data
       .map((row) => mapEventRow(row))
       .filter((item): item is SchoolEventRecord => item !== null);
+
+    const upcoming = mapped.filter((e) => e.eventDate && e.eventDate >= today);
+    const past = mapped
+      .filter((e) => e.eventDate && e.eventDate < today)
+      .reverse();
+
+    return { upcoming, past };
   } catch (err) {
-    console.error("[school-events] Unexpected fetchAllUpcomingEvents error", err);
-    return [];
+    console.error("[school-events] Unexpected fetchAcademicYearEvents error", err);
+    return { upcoming: [], past: [] };
   }
 }
 
-const getCachedAllUpcomingEvents = unstable_cache(
-  fetchAllUpcomingEventsUncached,
-  ["hk-upcoming-school-events-v1"],
+const getCachedAcademicYearEvents = unstable_cache(
+  fetchAcademicYearEventsUncached,
+  ["hk-academic-year-school-events-v1"],
   { revalidate: 300 },
 );
+
+export async function getAllAcademicYearSchoolEvents(): Promise<{
+  upcoming: SchoolEventRecord[];
+  past: SchoolEventRecord[];
+}> {
+  try {
+    return await getCachedAcademicYearEvents();
+  } catch {
+    return fetchAcademicYearEventsUncached();
+  }
+}
 
 export async function getAllUpcomingSchoolEvents(): Promise<
   SchoolEventRecord[]
 > {
-  try {
-    return await getCachedAllUpcomingEvents();
-  } catch {
-    return fetchAllUpcomingEventsUncached();
-  }
+  const { upcoming } = await getAllAcademicYearSchoolEvents();
+  return upcoming;
 }
 
 async function fetchUpcomingEventSchoolIdsUncached(): Promise<string[]> {

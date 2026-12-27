@@ -15,6 +15,7 @@ import {
   CalendarDays,
   CalendarPlus,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   ClipboardCheck,
   Clock3,
@@ -24,6 +25,7 @@ import {
   Globe,
   GraduationCap,
   HeartHandshake,
+  History,
   Info,
   Layers,
   Link2,
@@ -64,7 +66,7 @@ import {
   getEventTypeMeta,
   getTodayHkIsoDate,
 } from "@/lib/school-events";
-import { getUpcomingEventsForSchool } from "@/lib/school-events-server";
+import { getAcademicYearEventsForSchool } from "@/lib/school-events-server";
 import {
   getRelatedSchools,
   getSchoolById,
@@ -581,10 +583,10 @@ export default async function SchoolDetailPage({ params }: PageProps) {
     notFound();
   }
 
-  const [relatedSchools, relatedNews, upcomingEvents] = await Promise.all([
+  const [relatedSchools, relatedNews, academicYearEvents] = await Promise.all([
     getRelatedSchools(school, 4),
     getSchoolRelatedNews(school, 3),
-    getUpcomingEventsForSchool(school.schoolId, {
+    getAcademicYearEventsForSchool(school.schoolId, {
       nameZh: school.nameZh,
       nameEn: school.nameEn,
       district: school.district,
@@ -595,6 +597,8 @@ export default async function SchoolDetailPage({ params }: PageProps) {
       addressZh: school.addressZh,
     }),
   ]);
+  const upcomingEvents = academicYearEvents.upcoming;
+  const pastEvents = academicYearEvents.past;
   const todayIso = getTodayHkIsoDate();
 
   const stageTone = getStageTone(school.stageKey);
@@ -1233,8 +1237,8 @@ export default async function SchoolDetailPage({ params }: PageProps) {
           </header>
         </section>
 
-        {/* Upcoming Open Days & Info Sessions (auto-hidden when empty) */}
-        {upcomingEvents.length > 0 ? (
+        {/* Upcoming Open Days / Info Sessions & Collapsible 2026-27 Past Records */}
+        {upcomingEvents.length > 0 || pastEvents.length > 0 ? (
           <section
             className="page-shell school-detail-section"
             aria-labelledby="school-upcoming-events-heading"
@@ -1249,10 +1253,12 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                 </span>
                 <div>
                   <p className="school-section-kicker">
-                    UPCOMING OPEN DAYS &amp; INFO SESSIONS
+                    OPEN DAYS, INFO SESSIONS &amp; ADMISSION SCHEDULE
                   </p>
                   <h2 id="school-upcoming-events-heading">
-                    近期開放日／簡介會
+                    {upcomingEvents.length > 0
+                      ? "近期開放日／簡介會及升學日程"
+                      : "2026-27 開放日紀錄（已舉行）"}
                   </h2>
                 </div>
               </div>
@@ -1263,113 +1269,180 @@ export default async function SchoolDetailPage({ params }: PageProps) {
               </Link>
             </div>
 
-            <div className="school-upcoming-events-list">
-              {upcomingEvents.map((ev) => {
-                const typeMeta = getEventTypeMeta(ev.eventType);
-                const countdown = getEventCountdownLabel(ev.eventDate, todayIso);
-                const dateDisplay = formatEventDateZh(ev.eventDate);
-                const deadlineDisplay = formatEventDateZh(
-                  ev.registrationDeadline,
-                );
-                const gcalUrl = buildGoogleCalendarUrl(ev);
-                const officialUrl = ev.registrationUrl ?? ev.sourceUrl;
+            {upcomingEvents.length > 0 ? (
+              <div className="school-upcoming-events-list">
+                {upcomingEvents.map((ev) => {
+                  const typeMeta = getEventTypeMeta(ev.eventType);
+                  const countdown = getEventCountdownLabel(
+                    ev.eventDate,
+                    todayIso,
+                  );
+                  const dateDisplay = formatEventDateZh(ev.eventDate);
+                  const deadlineDisplay = formatEventDateZh(
+                    ev.registrationDeadline,
+                  );
+                  const gcalUrl = buildGoogleCalendarUrl(ev);
+                  const officialUrl = ev.registrationUrl ?? ev.sourceUrl;
 
-                return (
-                  <article key={ev.id} className="school-upcoming-event-card">
-                    <div className="event-card-top">
-                      <div className="event-card-badges">
-                        <span
-                          className={`school-badge school-badge--lg school-badge--${typeMeta.tone}`}
-                        >
-                          {typeMeta.label}
-                        </span>
-                        {countdown ? (
-                          <span className="event-countdown-pill">
-                            <Sparkles
-                              size={11}
-                              strokeWidth={2.2}
+                  return (
+                    <article
+                      key={ev.id}
+                      className="school-upcoming-event-card"
+                    >
+                      <div className="event-card-top">
+                        <div className="event-card-badges">
+                          <span
+                            className={`school-badge school-badge--lg school-badge--${typeMeta.tone}`}
+                          >
+                            {typeMeta.label}
+                          </span>
+                          {countdown ? (
+                            <span className="event-countdown-pill">
+                              <Sparkles
+                                size={11}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
+                              />
+                              <span>{countdown}</span>
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <h3 className="event-card-title">{ev.title}</h3>
+
+                      <div className="event-meta-list">
+                        {dateDisplay ? (
+                          <div className="event-meta-item">
+                            <Calendar
+                              size={14}
+                              strokeWidth={2}
                               aria-hidden="true"
                             />
-                            <span>{countdown}</span>
-                          </span>
+                            <span>
+                              <strong>活動日期：</strong>
+                              {dateDisplay}
+                              {ev.eventTime ? ` · ${ev.eventTime}` : ""}
+                            </span>
+                          </div>
+                        ) : null}
+
+                        {deadlineDisplay ? (
+                          <div className="event-meta-item event-meta-item--deadline">
+                            <Clock3
+                              size={14}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              <strong>報名截止：</strong>
+                              {deadlineDisplay}
+                            </span>
+                          </div>
                         ) : null}
                       </div>
-                    </div>
 
-                    <h3 className="event-card-title">{ev.title}</h3>
+                      {ev.summary ? (
+                        <p className="event-card-summary">{ev.summary}</p>
+                      ) : null}
 
-                    <div className="event-meta-list">
-                      {dateDisplay ? (
-                        <div className="event-meta-item">
-                          <Calendar
-                            size={14}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                          <span>
-                            <strong>活動日期：</strong>
-                            {dateDisplay}
-                            {ev.eventTime ? ` · ${ev.eventTime}` : ""}
+                      <div className="event-card-actions">
+                        {gcalUrl ? (
+                          <a
+                            href={gcalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="event-btn event-btn--calendar"
+                          >
+                            <CalendarPlus
+                              size={14}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                            <span>加入 Google 日曆</span>
+                          </a>
+                        ) : null}
+
+                        {officialUrl ? (
+                          <a
+                            href={officialUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="event-btn event-btn--official"
+                          >
+                            <span>官方報名／詳情</span>
+                            <ExternalLink
+                              size={13}
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          </a>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            {pastEvents.length > 0 ? (
+              <details
+                className="school-past-events-details"
+                open={upcomingEvents.length === 0}
+              >
+                <summary className="school-past-events-summary">
+                  <span className="school-past-events-summary-left">
+                    <History size={15} strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      2026-27 開放日紀錄（已舉行 {pastEvents.length} 項，供來年參考）
+                    </span>
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    strokeWidth={2}
+                    className="school-past-events-chevron"
+                    aria-hidden="true"
+                  />
+                </summary>
+
+                <div className="school-past-events-list">
+                  {pastEvents.map((ev) => {
+                    const typeMeta = getEventTypeMeta(ev.eventType);
+                    const dateDisplay = formatEventDateZh(ev.eventDate);
+                    const officialUrl = ev.registrationUrl ?? ev.sourceUrl;
+                    return (
+                      <div key={ev.id} className="school-past-event-row">
+                        <div className="school-past-event-head">
+                          <span
+                            className={`school-badge school-badge--soft school-badge--${typeMeta.tone}`}
+                          >
+                            {typeMeta.label}
                           </span>
+                          <strong>{ev.title}</strong>
+                          <span className="event-past-badge">已舉行</span>
                         </div>
-                      ) : null}
-
-                      {deadlineDisplay ? (
-                        <div className="event-meta-item event-meta-item--deadline">
-                          <Clock3
-                            size={14}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                          <span>
-                            <strong>報名截止：</strong>
-                            {deadlineDisplay}
-                          </span>
-                        </div>
-                      ) : null}
-                    </div>
-
-                    {ev.summary ? (
-                      <p className="event-card-summary">{ev.summary}</p>
-                    ) : null}
-
-                    <div className="event-card-actions">
-                      {gcalUrl ? (
-                        <a
-                          href={gcalUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="event-btn event-btn--calendar"
-                        >
-                          <CalendarPlus
-                            size={14}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                          <span>加入 Google 日曆</span>
-                        </a>
-                      ) : null}
-
-                      {officialUrl ? (
-                        <a
-                          href={officialUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="event-btn event-btn--official"
-                        >
-                          <span>官方報名／詳情</span>
-                          <ExternalLink
-                            size={13}
-                            strokeWidth={2}
-                            aria-hidden="true"
-                          />
-                        </a>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                        <p className="school-past-event-meta">
+                          {dateDisplay ?? ev.eventDate}
+                          {ev.eventTime ? ` · ${ev.eventTime}` : ""}
+                          {ev.summary ? ` — ${ev.summary}` : ""}
+                        </p>
+                        {officialUrl ? (
+                          <a
+                            href={officialUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="school-past-event-link"
+                          >
+                            <span>參考官方專頁</span>
+                            <ExternalLink size={12} aria-hidden="true" />
+                          </a>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            ) : null}
           </section>
         ) : null}
 
