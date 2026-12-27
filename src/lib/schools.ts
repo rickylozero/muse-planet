@@ -61,7 +61,7 @@ export type SchoolDirectoryStats = {
 
 // Lightweight column lists — explicitly exclude `profile_data` JSONB for sub-second list/analytics queries.
 const SCHOOL_LIST_COLUMNS =
-  "school_id,edb_reg_no,name_zh,name_en,category,finance_type,district,school_net,address_zh,address_en,phone,website,religion,gender,moi,banding,admission_status,app_end_date,tuition_fee,metadata,aliases,last_updated";
+  "school_id,edb_reg_no,name_zh,name_en,category,finance_type,district,school_net,address_zh,address_en,phone,website,religion,gender,moi,banding,admission_status,app_end_date,tuition_fee,progression_primary,progression_secondary,metadata,aliases,last_updated";
 
 const SCHOOL_ANALYTICS_COLUMNS =
   "school_id,name_zh,address_zh,category,finance_type,district,school_net,moi,metadata";
@@ -1808,4 +1808,146 @@ export async function getSchoolsSitemapEntries(): Promise<
     return fetchSchoolsSitemapEntriesUncached();
   }
 }
+
+async function fetchSchoolsByDistrictUncached(
+  districtName: string,
+): Promise<SchoolRecord[]> {
+  const supabase = getSchoolsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const { rows, failed } = await fetchAllPaginatedRows((from, to) =>
+      supabase
+        .from("schools")
+        .select(SCHOOL_LIST_COLUMNS)
+        .eq("is_active", true)
+        .neq("edb_reg_no", "0")
+        .eq("district", districtName)
+        .order("name_zh", { ascending: true, nullsFirst: false })
+        .order("school_id", { ascending: true })
+        .range(from, to),
+    );
+
+    if (failed) return [];
+
+    const normalized = rows
+      .map(normalizeSchoolRow)
+      .filter((item): item is SchoolRecord => item !== null);
+    const merged = mergeSchoolRecords(normalized);
+
+    const stageRank: Record<SchoolRecord["stageKey"], number> = {
+      secondary: 1,
+      primary: 2,
+      kindergarten: 3,
+      international: 4,
+      special: 5,
+      other: 6,
+    };
+
+    return merged.sort((a, b) => {
+      const aAlias = a.aliases.length > 0 ? 0 : 1;
+      const bAlias = b.aliases.length > 0 ? 0 : 1;
+      if (aAlias !== bAlias) return aAlias - bAlias;
+      const stageDiff = stageRank[a.stageKey] - stageRank[b.stageKey];
+      if (stageDiff !== 0) return stageDiff;
+      return a.nameZh.localeCompare(b.nameZh, "zh-Hant-HK");
+    });
+  } catch (err) {
+    console.error("[schools] getSchoolsByDistrict failed", err);
+    return [];
+  }
+}
+
+const getCachedSchoolsByDistrict = unstable_cache(
+  fetchSchoolsByDistrictUncached,
+  ["hk-schools-by-district-v1"],
+  { revalidate: 3600 },
+);
+
+export async function getSchoolsByDistrict(
+  districtName: string,
+): Promise<SchoolRecord[]> {
+  try {
+    return await getCachedSchoolsByDistrict(districtName);
+  } catch {
+    return fetchSchoolsByDistrictUncached(districtName);
+  }
+}
+
+async function fetchSchoolsBySchoolNetUncached(
+  netCode: string,
+): Promise<SchoolRecord[]> {
+  const supabase = getSchoolsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const { data, error } = await supabase
+      .from("schools")
+      .select(`${SCHOOL_LIST_COLUMNS},profile_data`)
+      .eq("is_active", true)
+      .neq("edb_reg_no", "0")
+      .eq("category", "小學")
+      .eq("school_net", netCode)
+      .not("metadata->>full_category", "ilike", "%特殊%")
+      .order("name_zh", { ascending: true, nullsFirst: false })
+      .order("school_id", { ascending: true })
+      .limit(120);
+
+    if (error || !data) {
+      console.error("[schools] getSchoolsBySchoolNet failed", {
+        code: error?.code,
+        message: error?.message,
+      });
+      return [];
+    }
+
+    const normalized = data
+      .map(normalizeSchoolRow)
+      .filter((item): item is SchoolRecord => item !== null);
+
+    return normalized.sort((a, b) => {
+      const aHasLink =
+        (a.profileData?.linked_schools?.through_train?.length ?? 0) +
+          (a.profileData?.linked_schools?.direct?.length ?? 0) +
+          (a.profileData?.linked_schools?.nominated?.length ?? 0) +
+          a.progressionSecondary.length >
+        0
+          ? 0
+          : 1;
+      const bHasLink =
+        (b.profileData?.linked_schools?.through_train?.length ?? 0) +
+          (b.profileData?.linked_schools?.direct?.length ?? 0) +
+          (b.profileData?.linked_schools?.nominated?.length ?? 0) +
+          b.progressionSecondary.length >
+        0
+          ? 0
+          : 1;
+      if (aHasLink !== bHasLink) return aHasLink - bHasLink;
+      const aAlias = a.aliases.length > 0 ? 0 : 1;
+      const bAlias = b.aliases.length > 0 ? 0 : 1;
+      if (aAlias !== bAlias) return aAlias - bAlias;
+      return a.nameZh.localeCompare(b.nameZh, "zh-Hant-HK");
+    });
+  } catch (err) {
+    console.error("[schools] Unexpected getSchoolsBySchoolNet error", err);
+    return [];
+  }
+}
+
+const getCachedSchoolsBySchoolNet = unstable_cache(
+  fetchSchoolsBySchoolNetUncached,
+  ["hk-schools-by-net-v1"],
+  { revalidate: 3600 },
+);
+
+export async function getSchoolsBySchoolNet(
+  netCode: string,
+): Promise<SchoolRecord[]> {
+  try {
+    return await getCachedSchoolsBySchoolNet(netCode);
+  } catch {
+    return fetchSchoolsBySchoolNetUncached(netCode);
+  }
+}
+
 

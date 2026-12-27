@@ -1,8 +1,5 @@
 import type { MetadataRoute } from "next";
-import {
-  ALL_HK_DISTRICTS,
-  SCHOOL_NET_AREA_LABELS,
-} from "@/lib/school-constants";
+import { HK_DISTRICTS, HK_SCHOOL_NETS } from "@/lib/hk-regions";
 import { getSchoolsSitemapEntries } from "@/lib/schools";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 import { TOPICS } from "@/lib/topics";
@@ -85,7 +82,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
   ]);
 
-  // High-intent long-tail landing URLs for HK stages, quick shortcuts, 18 districts, and 36 primary school nets.
+  // High-intent stage & shortcut landing URLs
   const schoolCategoryEntries: MetadataRoute.Sitemap = [
     "/schools?category=kindergarten",
     "/schools?category=primary",
@@ -102,24 +99,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.85,
   }));
 
-  const districtEntries: MetadataRoute.Sitemap = ALL_HK_DISTRICTS.map(
+  // 18 Hong Kong district SEO landing pages
+  const districtEntries: MetadataRoute.Sitemap = HK_DISTRICTS.map(
     (district) => ({
-      url: buildUrl(`/schools?district=${encodeURIComponent(district)}`),
+      url: buildUrl(`/schools/district/${district.slug}`),
       lastModified: now,
       changeFrequency: "weekly",
-      priority: 0.8,
+      priority: 0.9,
     }),
   );
 
-  const schoolNetEntries: MetadataRoute.Sitemap = Object.keys(
-    SCHOOL_NET_AREA_LABELS,
-  ).map((net) => ({
-    url: buildUrl(
-      `/schools?category=primary&schoolNet=${encodeURIComponent(net)}`,
-    ),
+  // 36 Hong Kong Primary One school net SEO landing pages
+  const schoolNetEntries: MetadataRoute.Sitemap = HK_SCHOOL_NETS.map((net) => ({
+    url: buildUrl(`/schools/net/${net.code}`),
     lastModified: now,
     changeFrequency: "weekly",
-    priority: 0.85,
+    priority: 0.9,
   }));
 
   const mergedSchools = await getSchoolsSitemapEntries();

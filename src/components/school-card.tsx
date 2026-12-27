@@ -41,14 +41,34 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
   const financeTone = getFinanceTone(school.financeType);
   const displayAddress = school.addressZh ?? school.addressEn;
   const comparable = toComparableSchool(school);
+  const linkedSchools = Array.from(
+    new Set([
+      ...(school.profileData?.linked_schools?.through_train ?? []),
+      ...(school.profileData?.linked_schools?.direct ?? []),
+      ...(school.profileData?.linked_schools?.nominated ?? []),
+      ...school.progressionSecondary,
+      ...school.progressionPrimary,
+    ]),
+  );
+  const linkKindPrefix = school.profileData?.linked_schools?.through_train?.length
+    ? "一條龍："
+    : school.profileData?.linked_schools?.direct?.length
+      ? "直屬："
+      : school.profileData?.linked_schools?.nominated?.length
+        ? "聯繫："
+        : "升學聯繫：";
+
   const quickMeta = [
+    school.aliases.length > 0 ? `簡稱：${school.aliases[0]}` : null,
     school.gradeSpan ? `收生：${school.gradeSpan}` : null,
     school.schoolNet && school.stageKey === "primary"
-      ? `校網 ${school.schoolNet}`
+      ? `${school.schoolNet} 校網`
       : null,
-    school.session,
-    school.gender,
+    school.moi ? school.moi : null,
+    school.gender ? (school.gender === "男女" ? "男女校" : `${school.gender}校`) : null,
     school.religion,
+    school.session ? `${school.session}制` : null,
+    linkedSchools.length > 0 ? `${linkKindPrefix}${linkedSchools[0]}` : null,
   ].filter((item): item is string => Boolean(item));
 
   return (
@@ -93,7 +113,7 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
 
       {quickMeta.length > 0 ? (
         <div className="school-card-tags" aria-label="學校基本特色">
-          {quickMeta.slice(0, 3).map((tag) => (
+          {quickMeta.slice(0, 5).map((tag) => (
             <span className="school-mini-tag" key={tag}>
               {tag}
             </span>

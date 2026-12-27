@@ -16,6 +16,7 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
+import { getHkDistrictByName, HK_SCHOOL_NETS } from "@/lib/hk-regions";
 import type { SchoolAnalyticsData } from "@/lib/school-constants";
 
 export function SchoolAnalyticsDashboard({
@@ -265,7 +266,7 @@ export function SchoolAnalyticsDashboard({
             {analytics.popularSchoolNets.map((netItem) => (
               <Link
                 key={netItem.net}
-                href={`/schools?category=primary&schoolNet=${encodeURIComponent(netItem.net)}`}
+                href={`/schools/net/${encodeURIComponent(netItem.net)}`}
                 className="dashboard-net-card"
               >
                 <div className="dashboard-net-top">
@@ -276,11 +277,30 @@ export function SchoolAnalyticsDashboard({
                 </div>
                 <p className="dashboard-net-area">{netItem.areaLabel}</p>
                 <span className="dashboard-net-cta">
-                  查看校網名單
+                  進入校網專頁
                   <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
                 </span>
               </Link>
             ))}
+          </div>
+
+          <div
+            className="dashboard-all-nets-strip"
+            aria-label="全港 36 個小一校網快速入口"
+          >
+            <span className="dashboard-all-nets-label">全港 36 個小一校網：</span>
+            <div className="dashboard-all-nets-pills">
+              {HK_SCHOOL_NETS.map((net) => (
+                <Link
+                  key={net.code}
+                  href={`/schools/net/${net.code}`}
+                  className="dashboard-net-mini-pill"
+                  title={`${net.code} 校網（${net.areaLabel}）`}
+                >
+                  {net.code} 網
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       ) : null}
@@ -297,12 +317,12 @@ export function SchoolAnalyticsDashboard({
             </span>
             <div>
               <h3 id="dashboard-districts-title">全港 18 區學校分佈</h3>
-              <p>按香港島、九龍、新界及離島即時統計，點擊任一分區即刻篩選</p>
+              <p>按香港島、九龍、新界及離島即時統計，點擊任一分區進入專屬地區學校頁</p>
             </div>
           </div>
           <span className="dashboard-panel-badge">
             <Compass size={13} aria-hidden="true" />
-            <span>點擊分區篩選</span>
+            <span>進入 18 區專頁</span>
           </span>
         </div>
 
@@ -334,12 +354,16 @@ export function SchoolAnalyticsDashboard({
                           6,
                         )
                       : 0;
+                  const districtInfo = getHkDistrictByName(item.district);
+                  const districtHref = districtInfo
+                    ? `/schools/district/${districtInfo.slug}`
+                    : `/schools?district=${encodeURIComponent(item.district)}`;
                   return (
                     <Link
                       key={item.district}
-                      href={`/schools?district=${encodeURIComponent(item.district)}`}
+                      href={districtHref}
                       className="dashboard-district-row"
-                      aria-label={`篩選${item.district}學校（共 ${item.count} 間）`}
+                      aria-label={`查看${item.district}學校專頁（共 ${item.count} 間）`}
                     >
                       <span className="dashboard-district-name">
                         {item.district}

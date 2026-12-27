@@ -41,6 +41,7 @@ import { SchoolCard } from "@/components/school-card";
 import { SchoolCompareButton } from "@/components/school-compare-button";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { getHkDistrictByName, getHkSchoolNetByCode } from "@/lib/hk-regions";
 import {
   formatHkPhone,
   formatSchoolUpdatedDate,
@@ -601,6 +602,22 @@ export default async function SchoolDetailPage({ params }: PageProps) {
     .filter(Boolean)
     .join("\n");
 
+  const districtInfo = getHkDistrictByName(school.district);
+  const districtHref = districtInfo
+    ? `/schools/district/${districtInfo.slug}`
+    : school.district
+      ? `/schools?district=${encodeURIComponent(school.district)}`
+      : undefined;
+  const schoolNetInfo =
+    school.schoolNet && school.stageKey === "primary"
+      ? getHkSchoolNetByCode(school.schoolNet)
+      : null;
+  const schoolNetHref = schoolNetInfo
+    ? `/schools/net/${schoolNetInfo.code}`
+    : school.schoolNet && school.stageKey === "primary"
+      ? `/schools?category=primary&schoolNet=${encodeURIComponent(school.schoolNet)}`
+      : undefined;
+
   const heroBadges: Array<{
     key: string;
     label: string;
@@ -637,7 +654,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             key: "district",
             label: school.district,
             tone: "sage" as const,
-            href: `/schools?district=${encodeURIComponent(school.district)}`,
+            href: districtHref,
           },
         ]
       : []),
@@ -647,7 +664,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             key: "schoolNet",
             label: `小一 ${school.schoolNet} 校網`,
             tone: "apricot" as const,
-            href: `/schools?category=primary&schoolNet=${encodeURIComponent(school.schoolNet)}`,
+            href: schoolNetHref,
           },
         ]
       : []),
@@ -748,7 +765,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             key: "district",
             label: "所屬地區",
             value: school.district,
-            href: `/schools?district=${encodeURIComponent(school.district)}`,
+            href: districtHref,
           },
         ]
       : []),
@@ -759,7 +776,7 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             label: "小一校網",
             value: `${school.schoolNet} 校網`,
             sublabel: getSchoolNetAreaLabel(school.schoolNet),
-            href: `/schools?category=primary&schoolNet=${encodeURIComponent(school.schoolNet)}`,
+            href: schoolNetHref,
           },
         ]
       : []),
@@ -1074,14 +1091,10 @@ export default async function SchoolDetailPage({ params }: PageProps) {
               <Link href="/">首頁</Link>
               <ChevronRight size={13} aria-hidden="true" />
               <Link href="/schools">全港學校</Link>
-              {school.district ? (
+              {school.district && districtHref ? (
                 <>
                   <ChevronRight size={13} aria-hidden="true" />
-                  <Link
-                    href={`/schools?district=${encodeURIComponent(school.district)}`}
-                  >
-                    {school.district}
-                  </Link>
+                  <Link href={districtHref}>{school.district}</Link>
                 </>
               ) : null}
               <ChevronRight size={13} aria-hidden="true" />
@@ -1889,15 +1902,8 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                   同區其他{school.stageLabel}推薦
                 </h2>
               </div>
-              {school.district ? (
-                <Link
-                  href={`/schools?district=${encodeURIComponent(school.district)}${
-                    school.stageKey !== "other"
-                      ? `&category=${school.stageKey}`
-                      : ""
-                  }`}
-                  className="school-related-more"
-                >
+              {school.district && districtHref ? (
+                <Link href={districtHref} className="school-related-more">
                   <span>瀏覽更多{school.district}學校</span>
                   <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
                 </Link>
