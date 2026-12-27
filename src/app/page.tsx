@@ -24,11 +24,15 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { ContentCard, PastDailyNewsCard } from "@/components/content-card";
 import { PlanetIllustration } from "@/components/planet-illustration";
+import { HomeUpcomingEvents } from "@/components/schools/home-upcoming-events";
 import { SectionHeading } from "@/components/section-heading";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getHomeContent } from "@/lib/content";
-import { getUpcomingSchoolEventsCount } from "@/lib/school-events-server";
+import {
+  getUpcomingSchoolEventsCount,
+  getUpcomingSchoolEventsPreview,
+} from "@/lib/school-events-server";
 import { getSchoolDirectoryStats } from "@/lib/schools";
 
 type Topic = {
@@ -87,11 +91,13 @@ const schoolStageShortcuts: ReadonlyArray<{
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [homeContent, schoolStats, upcomingEventsCount] = await Promise.all([
-    getHomeContent(),
-    getSchoolDirectoryStats(),
-    getUpcomingSchoolEventsCount(),
-  ]);
+  const [homeContent, schoolStats, upcomingEventsCount, upcomingEventsPreview] =
+    await Promise.all([
+      getHomeContent(),
+      getSchoolDirectoryStats(),
+      getUpcomingSchoolEventsCount(),
+      getUpcomingSchoolEventsPreview(6),
+    ]);
 
   return (
     <div className="site-frame">
@@ -168,6 +174,8 @@ export default async function Home() {
             </span>
           </div>
         </section>
+
+        <HomeUpcomingEvents events={upcomingEventsPreview} />
 
         <section className="page-shell daily-section" id="today" aria-labelledby="daily-title">
           <SectionHeading

@@ -366,3 +366,91 @@ export async function getUpcomingSchoolEventsCount(): Promise<number> {
   }
 }
 
+export type SchoolEventPreviewItem = {
+  id: string;
+  school_id: string | null;
+  school_name: string;
+  district: string | null;
+  title: string;
+  event_type: SchoolEventType;
+  event_date: string;
+  event_time: string | null;
+};
+
+async function fetchUpcomingSchoolEventsPreviewUncached(): Promise<
+  SchoolEventPreviewItem[]
+> {
+  const supabase = getEventsSupabaseClient();
+  if (!supabase) return [];
+
+  try {
+    const today = getTodayHkIsoDate();
+    const { data, error } = await supabase
+      .from("school_events")
+      .select(
+        "id,school_id,school_name_raw,title,event_type,event_date,event_time,schools(name_zh,district)",
+      )
+      .gte("event_date", today)
+      .order("event_date", { ascending: true })
+      .order("created_at", { ascending: false })
+      .limit(12);
+
+    if (error || !data) {
+      return [];
+    }
+
+    const items: SchoolEventPreviewItem[] = [];
+    for (const raw of data) {
+      const row = asRecord(raw);
+      if (!row) continue;
+
+      const id = cleanStr(row.id);
+      const title = cleanStr(row.title);
+      const schoolNameRaw = cleanStr(row.school_name_raw);
+      const eventDate = cleanStr(row.event_date);
+      if (!id || !title || !schoolNameRaw || !eventDate) continue;
+
+      const schoolMeta = asRecord(row.schools);
+      const rawType = cleanStr(row.event_type) as SchoolEventType | null;
+      const eventType: SchoolEventType =
+        rawType && VALID_TYPES.has(rawType) ? rawType : "other";
+
+      items.push({
+        id,
+        school_id: cleanStr(row.school_id),
+        school_name: cleanStr(schoolMeta?.name_zh) ?? schoolNameRaw,
+        district: cleanStr(schoolMeta?.district),
+        title,
+        event_type: eventType,
+        event_date: eventDate,
+        event_time: cleanStr(row.event_time),
+      });
+    }
+
+    return items;
+  } catch (err) {
+    console.error("[school-events] getUpcomingSchoolEventsPreview failed", err);
+    return [];
+  }
+}
+
+const getCachedUpcomingSchoolEventsPreview = unstable_cache(
+  fetchUpcomingSchoolEventsPreviewUncached,
+  ["hk-upcoming-school-events-preview-v1"],
+  { revalidate: 900 },
+);
+
+export async function getUpcomingSchoolEventsPreview(
+  limit = 6,
+): Promise<SchoolEventPreviewItem[]> {
+  const safeLimit = Math.max(1, Math.min(limit, 12));
+  try {
+    const all = await getCachedUpcomingSchoolEventsPreview();
+    return all.slice(0, safeLimit);
+  } catch {
+    const all = await fetchUpcomingSchoolEventsPreviewUncached();
+    return all.slice(0, safeLimit);
+  }
+}
+
+
