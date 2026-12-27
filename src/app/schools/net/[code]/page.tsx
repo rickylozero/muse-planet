@@ -14,6 +14,7 @@ import {
   School,
 } from "lucide-react";
 import { SchoolNetExplorer } from "@/components/school-net-explorer";
+import { SchoolDisclaimer } from "@/components/schools/school-disclaimer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import {
@@ -416,6 +417,10 @@ export default async function SchoolNetPage({ params }: PageProps) {
             ) : null}
           </div>
         </section>
+
+        <div className="page-shell school-disclaimer-wrap">
+          <SchoolDisclaimer variant="school" />
+        </div>
       </main>
 
       <SiteFooter />

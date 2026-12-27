@@ -44,6 +44,7 @@ import { ContentCard } from "@/components/content-card";
 import { CopyAddressButton } from "@/components/copy-address-button";
 import { SchoolCard } from "@/components/school-card";
 import { SchoolCompareButton } from "@/components/school-compare-button";
+import { SchoolDisclaimer } from "@/components/schools/school-disclaimer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getHkDistrictByName, getHkSchoolNetByCode } from "@/lib/hk-regions";
@@ -1379,6 +1380,10 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                           </a>
                         ) : null}
                       </div>
+
+                      <p className="school-event-inline-notice">
+                        活動詳情及日期或有變動，最終以學校官方公佈為準。
+                      </p>
                     </article>
                   );
                 })}
@@ -2192,6 +2197,18 @@ export default async function SchoolDetailPage({ params }: PageProps) {
             </div>
           </section>
         ) : null}
+
+        <div className="page-shell school-disclaimer-wrap">
+          <SchoolDisclaimer
+            variant="school"
+            lastUpdated={
+              school.profileUpdatedAt
+                ? (formatSchoolUpdatedDate(school.profileUpdatedAt) ?? updatedLabel)
+                : updatedLabel
+            }
+            officialUrl={school.website}
+          />
+        </div>
       </main>
 
       <SiteFooter />

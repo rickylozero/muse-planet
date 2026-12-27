@@ -9129,6 +9129,155 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   text-decoration: underline;
 }
 
+/* =========================================================================
+   School Disclaimer & Source Attribution Callout
+   ========================================================================= */
+.school-disclaimer-wrap {
+  margin-top: 28px;
+  margin-bottom: 12px;
+}
+
+.school-disclaimer {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  border: 1px solid rgb(45 90 39 / 14%);
+  background: linear-gradient(155deg, #f7fbf8 0%, #ffffff 100%);
+  color: var(--ink-soft);
+}
+
+.school-disclaimer--events {
+  border-color: rgb(184 115 51 / 24%);
+  background: linear-gradient(155deg, #fdf8f1 0%, #ffffff 100%);
+}
+
+.school-disclaimer-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  flex: 0 0 auto;
+  background: #e6f0ea;
+  color: var(--forest-deep);
+}
+
+.school-disclaimer--events .school-disclaimer-icon {
+  background: #f8ebd7;
+  color: #8c4b14;
+}
+
+.school-disclaimer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.school-disclaimer-title {
+  margin: 0;
+  color: var(--forest-deep);
+  font-size: 13.5px;
+  font-weight: 760;
+}
+
+.school-disclaimer--events .school-disclaimer-title {
+  color: #884a14;
+}
+
+.school-disclaimer-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.72;
+}
+
+.school-disclaimer-text strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.school-disclaimer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.school-disclaimer-updated {
+  font-weight: 600;
+}
+
+.school-disclaimer-terms-link {
+  color: var(--forest-deep);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.school-disclaimer-terms-link:hover {
+  color: #1f441b;
+}
+
+.school-disclaimer-official-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(45 90 39 / 22%);
+  background: #ffffff;
+  color: var(--forest-deep);
+  font-size: 12px;
+  font-weight: 720;
+  text-decoration: none;
+  transition: background-color 140ms ease;
+}
+
+.school-disclaimer-official-link:hover {
+  background: #e6f0ea;
+}
+
+.school-event-inline-notice {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.events-top-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border-radius: 14px;
+  border: 1px solid rgb(184 115 51 / 24%);
+  background: #fdf8f1;
+  color: #7c4311;
+  font-size: 13px;
+  font-weight: 640;
+  line-height: 1.55;
+}
+
+.events-top-notice-bar svg {
+  flex: 0 0 auto;
+  color: #b87333;
+}
+
+@media (max-width: 640px) {
+  .school-disclaimer {
+    flex-direction: column;
+    gap: 10px;
+    padding: 15px 16px;
+  }
+}
+
 
 
 

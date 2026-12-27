@@ -10,6 +10,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { SchoolEventsExplorer } from "@/components/school-events-explorer";
+import { SchoolDisclaimer } from "@/components/schools/school-disclaimer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getTodayHkIsoDate } from "@/lib/school-events";
@@ -205,6 +206,10 @@ export default async function SchoolEventsPage() {
             todayIso={todayIso}
           />
         </section>
+
+        <div className="page-shell school-disclaimer-wrap">
+          <SchoolDisclaimer variant="events" />
+        </div>
       </main>
 
       <SiteFooter />

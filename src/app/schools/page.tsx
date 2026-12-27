@@ -15,6 +15,7 @@ import {
 import { SchoolAnalyticsDashboard } from "@/components/school-analytics-dashboard";
 import { SchoolCard } from "@/components/school-card";
 import { SchoolSearchControls } from "@/components/school-search-controls";
+import { SchoolDisclaimer } from "@/components/schools/school-disclaimer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import {
@@ -472,6 +473,10 @@ export default async function SchoolsDirectoryPage({
             )}
           </section>
         )}
+
+        <div className="page-shell school-disclaimer-wrap">
+          <SchoolDisclaimer variant="school" />
+        </div>
       </main>
 
       <SiteFooter />

@@ -9,6 +9,7 @@ import {
   Clock3,
   ExternalLink,
   History,
+  Info,
   MapPin,
   RotateCcw,
   Search,
@@ -239,6 +240,13 @@ export function SchoolEventsExplorer({
           </div>
         </div>
       </div>
+
+      <p className="events-top-notice-bar" role="note">
+        <Info size={15} strokeWidth={2.1} aria-hidden="true" />
+        <span>
+          活動日期、時間、報名截止及面試安排或會隨時變動，出發或報名前請先向學校官網核實，最終以學校官方公佈為準。
+        </span>
+      </p>
 
       {filtered.length > 0 ? (
         <div className="events-timeline-grid">
