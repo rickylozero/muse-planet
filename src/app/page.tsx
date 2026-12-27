@@ -6,6 +6,7 @@ import {
   Baby,
   BookOpen,
   BookOpenText,
+  CalendarDays,
   Compass,
   Globe2,
   GraduationCap,
@@ -27,6 +28,7 @@ import { SectionHeading } from "@/components/section-heading";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getHomeContent } from "@/lib/content";
+import { getUpcomingSchoolEventsCount } from "@/lib/school-events-server";
 import { getSchoolDirectoryStats } from "@/lib/schools";
 
 type Topic = {
@@ -85,9 +87,10 @@ const schoolStageShortcuts: ReadonlyArray<{
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [homeContent, schoolStats] = await Promise.all([
+  const [homeContent, schoolStats, upcomingEventsCount] = await Promise.all([
     getHomeContent(),
     getSchoolDirectoryStats(),
+    getUpcomingSchoolEventsCount(),
   ]);
 
   return (
@@ -109,19 +112,40 @@ export default async function Home() {
               教育快訊、全港學校資料庫與親子日常，沿著清楚可靠的資訊軌道，陪孩子自在探索。
             </p>
             <div className="hero-actions">
+              <Link
+                className="button-events-hero"
+                href="/schools/events"
+                aria-label="前往 2026-27 學校開放日及簡介會時間表"
+              >
+                <span className="hero-events-icon-wrap" aria-hidden="true">
+                  <CalendarDays size={17} strokeWidth={2.1} />
+                  <span className="hero-events-pulse-dot" />
+                </span>
+                <span className="hero-events-label">2026-27 學校開放日／簡介會</span>
+                <span className="hero-events-pill">
+                  <span>
+                    {upcomingEventsCount > 0
+                      ? `${upcomingEventsCount} 場近期活動`
+                      : "最新時間表"}
+                  </span>
+                  <ArrowRight size={13} strokeWidth={2.3} aria-hidden="true" />
+                </span>
+              </Link>
               <Link className="button-primary" href="/schools">
                 <School size={16} strokeWidth={1.9} aria-hidden="true" />
                 搜尋全港學校
                 <ArrowRight size={15} strokeWidth={1.9} aria-hidden="true" />
               </Link>
-              <a className="button-quiet" href="#topics">
-                探索成長主題
-                <ArrowDown size={15} strokeWidth={1.8} aria-hidden="true" />
-              </a>
-              <a className="button-quiet" href="#promise">
-                了解平台理念
-                <ArrowUpRight size={15} strokeWidth={1.8} aria-hidden="true" />
-              </a>
+              <div className="hero-actions-secondary">
+                <a className="button-quiet" href="#topics">
+                  探索成長主題
+                  <ArrowDown size={15} strokeWidth={1.8} aria-hidden="true" />
+                </a>
+                <a className="button-quiet" href="#promise">
+                  了解平台理念
+                  <ArrowUpRight size={15} strokeWidth={1.8} aria-hidden="true" />
+                </a>
+              </div>
             </div>
             <p className="hero-footnote">
               <Orbit size={16} strokeWidth={1.7} aria-hidden="true" />

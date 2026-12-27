@@ -1,11 +1,16 @@
 import Link from "next/link";
-import { ArrowUpRight, Menu, Orbit } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Menu, Orbit } from "lucide-react";
 import { WeatherWidget } from "@/components/weather-widget";
 
-const navigation = [
+const navigation: ReadonlyArray<{
+  href: string;
+  label: string;
+  isEvents?: boolean;
+}> = [
   { href: "/#today", label: "每日快訊" },
   { href: "/#edb", label: "焦點資訊" },
   { href: "/schools", label: "全港學校" },
+  { href: "/schools/events", label: "開放日時間表", isEvents: true },
   { href: "/#topics", label: "主題探索" },
   { href: "/#promise", label: "平台理念" },
   // 之後會員功能上線時，取消以下註解即可顯示：
@@ -31,8 +36,15 @@ export function SiteHeader() {
 
         <nav className="top-nav" aria-label="主要導覽">
           {navigation.map((item) => (
-            <Link className="nav-link" href={item.href} key={item.href}>
-              {item.label}
+            <Link
+              className={item.isEvents ? "nav-link nav-link--events" : "nav-link"}
+              href={item.href}
+              key={item.href}
+            >
+              {item.isEvents ? (
+                <CalendarDays size={14} strokeWidth={2.1} aria-hidden="true" />
+              ) : null}
+              <span>{item.label}</span>
             </Link>
           ))}
         </nav>
@@ -48,8 +60,19 @@ export function SiteHeader() {
           </summary>
           <nav className="mobile-nav-panel" aria-label="行動版網站導覽">
             {navigation.map((item) => (
-              <Link className="mobile-nav-link" href={item.href} key={item.href}>
-                {item.label}
+              <Link
+                className={
+                  item.isEvents
+                    ? "mobile-nav-link mobile-nav-link--events"
+                    : "mobile-nav-link"
+                }
+                href={item.href}
+                key={item.href}
+              >
+                {item.isEvents ? (
+                  <CalendarDays size={15} strokeWidth={2.1} aria-hidden="true" />
+                ) : null}
+                <span>{item.label}</span>
               </Link>
             ))}
           </nav>

@@ -333,3 +333,36 @@ export async function getUpcomingEventSchoolIdSet(): Promise<Set<string>> {
     return new Set(ids);
   }
 }
+
+async function fetchUpcomingSchoolEventsCountUncached(): Promise<number> {
+  const supabase = getEventsSupabaseClient();
+  if (!supabase) return 0;
+
+  try {
+    const today = getTodayHkIsoDate();
+    const { count, error } = await supabase
+      .from("school_events")
+      .select("id", { count: "exact", head: true })
+      .gte("event_date", today);
+
+    if (error || typeof count !== "number") return 0;
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+const getCachedUpcomingSchoolEventsCount = unstable_cache(
+  fetchUpcomingSchoolEventsCountUncached,
+  ["hk-upcoming-school-events-count-v1"],
+  { revalidate: 300 },
+);
+
+export async function getUpcomingSchoolEventsCount(): Promise<number> {
+  try {
+    return await getCachedUpcomingSchoolEventsCount();
+  } catch {
+    return fetchUpcomingSchoolEventsCountUncached();
+  }
+}
+
