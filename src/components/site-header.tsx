@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, CalendarDays, Menu, Orbit } from "lucide-react";
+import { MemberNavMenu } from "@/components/member/member-nav-menu";
 import { WeatherWidget } from "@/components/weather-widget";
 
 const navigation: ReadonlyArray<{
@@ -13,8 +14,6 @@ const navigation: ReadonlyArray<{
   { href: "/schools/events", label: "開放日時間表", isEvents: true },
   { href: "/#topics", label: "主題探索" },
   { href: "/#promise", label: "平台理念" },
-  // 之後會員功能上線時，取消以下註解即可顯示：
-  // { href: "/login", label: "登入 / 註冊" },
 ];
 
 export function SiteHeader() {
@@ -49,10 +48,14 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        <Link className="header-cta" href="/#today">
-          今日資訊
-          <ArrowUpRight size={15} strokeWidth={1.8} aria-hidden="true" />
-        </Link>
+        <div className="header-right-actions">
+          <MemberNavMenu />
+          <Link className="header-cta" href="/#today">
+            今日資訊
+            <ArrowUpRight size={15} strokeWidth={1.8} aria-hidden="true" />
+          </Link>
+        </div>
+
         <details className="mobile-nav">
           <summary aria-label="開啟或關閉網站選單">
             <Menu size={18} strokeWidth={2} aria-hidden="true" />
@@ -75,6 +78,7 @@ export function SiteHeader() {
                 <span>{item.label}</span>
               </Link>
             ))}
+            <MemberNavMenu mobile />
           </nav>
         </details>
       </div>

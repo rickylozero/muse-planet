@@ -12,6 +12,7 @@ import {
   School,
 } from "lucide-react";
 import { SchoolCompareButton } from "@/components/school-compare-button";
+import { SaveSchoolButton } from "@/components/schools/save-school-button";
 import {
   formatHkPhone,
   getFinanceTone,
@@ -105,12 +106,19 @@ export function SchoolCard({
             </span>
           ) : null}
         </div>
-        {school.district ? (
-          <span className="school-district-chip">
-            <MapPin size={12} strokeWidth={2} aria-hidden="true" />
-            <span>{school.district}</span>
-          </span>
-        ) : null}
+        <div className="school-card-top-right">
+          {school.district ? (
+            <span className="school-district-chip">
+              <MapPin size={12} strokeWidth={2} aria-hidden="true" />
+              <span>{school.district}</span>
+            </span>
+          ) : null}
+          <SaveSchoolButton
+            schoolId={school.schoolId}
+            schoolName={school.nameZh}
+            variant="card"
+          />
+        </div>
       </div>
 
       <div className="school-card-heading">

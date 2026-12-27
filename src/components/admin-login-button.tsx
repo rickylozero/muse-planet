@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { LogIn } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function AdminLoginButton() {
   const [isLoading, setIsLoading] = useState(false);
@@ -10,15 +10,15 @@ export function AdminLoginButton() {
   const handleLogin = async () => {
     setIsLoading(true);
     try {
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
+      const supabase = createSupabaseBrowserClient();
+      if (!supabase) {
+        throw new Error("Supabase auth is not configured");
+      }
 
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "github",
         options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
+          redirectTo: `${window.location.origin}/auth/callback?next=/admin&flow=admin`,
         },
       });
 

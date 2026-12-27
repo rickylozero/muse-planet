@@ -44,6 +44,7 @@ import { ContentCard } from "@/components/content-card";
 import { CopyAddressButton } from "@/components/copy-address-button";
 import { SchoolCard } from "@/components/school-card";
 import { SchoolCompareButton } from "@/components/school-compare-button";
+import { SaveSchoolButton } from "@/components/schools/save-school-button";
 import { SchoolDisclaimer } from "@/components/schools/school-disclaimer";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -1183,6 +1184,11 @@ export default async function SchoolDetailPage({ params }: PageProps) {
                     <span>EDB 編號：{school.edbRegNo}</span>
                   </span>
                 ) : null}
+                <SaveSchoolButton
+                  schoolId={school.schoolId}
+                  schoolName={school.nameZh}
+                  variant="detail"
+                />
                 <SchoolCompareButton school={comparable} variant="hero" />
               </div>
             </div>
