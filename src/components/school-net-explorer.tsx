@@ -31,10 +31,16 @@ function getSchoolLinkCategory(school: SchoolRecord): {
 export function SchoolNetExplorer({
   netCode,
   schools,
+  upcomingEventSchoolIds = [],
 }: {
   netCode: string;
   schools: SchoolRecord[];
+  upcomingEventSchoolIds?: string[];
 }) {
+  const eventSchoolSet = useMemo(
+    () => new Set(upcomingEventSchoolIds),
+    [upcomingEventSchoolIds],
+  );
   const [finance, setFinance] = useState<string>("all");
   const [religion, setReligion] = useState<string>("all");
   const [gender, setGender] = useState<string>("all");
@@ -311,7 +317,11 @@ export function SchoolNetExplorer({
       {filtered.length > 0 ? (
         <div className="schools-grid">
           {filtered.map((school) => (
-            <SchoolCard key={school.schoolId} school={school} />
+            <SchoolCard
+              key={school.schoolId}
+              school={school}
+              hasUpcomingEvent={eventSchoolSet.has(school.schoolId)}
+            />
           ))}
         </div>
       ) : (

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
+  ArrowRight,
   BookOpenText,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -23,6 +25,7 @@ import {
   type SchoolQuickTagKey,
   type SchoolStageKey,
 } from "@/lib/school-constants";
+import { getUpcomingEventSchoolIdSet } from "@/lib/school-events-server";
 import {
   getSchoolAnalytics,
   normalizeSchoolNetParam,
@@ -158,7 +161,7 @@ export default async function SchoolsDirectoryPage({
     unavailable: false,
   };
 
-  const [analytics, result] = hasActiveFilters
+  const [analytics, result, upcomingEventSchoolIds] = hasActiveFilters
     ? await Promise.all([
         getSchoolAnalytics(),
         searchSchools({
@@ -171,8 +174,13 @@ export default async function SchoolsDirectoryPage({
           page: requestedPage,
           pageSize: 24,
         }),
+        getUpcomingEventSchoolIdSet(),
       ])
-    : [await getSchoolAnalytics(), emptyResult];
+    : await Promise.all([
+        getSchoolAnalytics(),
+        Promise.resolve(emptyResult),
+        getUpcomingEventSchoolIdSet(),
+      ]);
 
   const currentPage =
     result.totalPages > 0
@@ -212,6 +220,18 @@ export default async function SchoolsDirectoryPage({
             <p className="schools-hero-description">
               一站式查閱全港 18 區幼稚園、小學、中學、特殊學校與國際學校檔案，支援簡稱模糊搜尋、小一校網、分區與資助類型篩選，助家長從容規劃升學路線。
             </p>
+            <div className="schools-hero-cta-row">
+              <Link href="/schools/events" className="schools-events-hero-cta">
+                <Calendar size={16} strokeWidth={2.1} aria-hidden="true" />
+                <span>近期開放日／簡介會時間表</span>
+                {upcomingEventSchoolIds.size > 0 ? (
+                  <span className="schools-events-hero-count">
+                    {upcomingEventSchoolIds.size} 校近期有活動
+                  </span>
+                ) : null}
+                <ArrowRight size={15} strokeWidth={2.1} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
 
           <div className="schools-hero-highlights" aria-label="資料庫特色統計">
@@ -325,7 +345,13 @@ export default async function SchoolsDirectoryPage({
               <>
                 <div className="schools-grid">
                   {result.schools.map((school) => (
-                    <SchoolCard key={school.schoolId} school={school} />
+                    <SchoolCard
+                      key={school.schoolId}
+                      school={school}
+                      hasUpcomingEvent={upcomingEventSchoolIds.has(
+                        school.schoolId,
+                      )}
+                    />
                   ))}
                 </div>
 

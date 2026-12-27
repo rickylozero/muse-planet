@@ -25,10 +25,16 @@ const PAGE_STEP = 24;
 export function DistrictSchoolExplorer({
   districtName,
   schools,
+  upcomingEventSchoolIds = [],
 }: {
   districtName: string;
   schools: SchoolRecord[];
+  upcomingEventSchoolIds?: string[];
 }) {
+  const eventSchoolSet = useMemo(
+    () => new Set(upcomingEventSchoolIds),
+    [upcomingEventSchoolIds],
+  );
   const [stage, setStage] = useState<SchoolStageKey>("all");
   const [finance, setFinance] = useState<string>("all");
   const [keyword, setKeyword] = useState<string>("");
@@ -224,7 +230,11 @@ export function DistrictSchoolExplorer({
         <>
           <div className="schools-grid">
             {displayed.map((school) => (
-              <SchoolCard key={school.schoolId} school={school} />
+              <SchoolCard
+                key={school.schoolId}
+                school={school}
+                hasUpcomingEvent={eventSchoolSet.has(school.schoolId)}
+              />
             ))}
           </div>
 

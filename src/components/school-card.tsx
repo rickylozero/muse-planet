@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Baby,
   BookOpen,
+  Calendar,
   Globe2,
   GraduationCap,
   HeartHandshake,
@@ -36,7 +37,13 @@ function StageIcon({ stageKey }: { stageKey: SchoolRecord["stageKey"] }) {
   }
 }
 
-export function SchoolCard({ school }: { school: SchoolRecord }) {
+export function SchoolCard({
+  school,
+  hasUpcomingEvent = false,
+}: {
+  school: SchoolRecord;
+  hasUpcomingEvent?: boolean;
+}) {
   const stageTone = getStageTone(school.stageKey);
   const financeTone = getFinanceTone(school.financeType);
   const displayAddress = school.addressZh ?? school.addressEn;
@@ -89,6 +96,12 @@ export function SchoolCard({ school }: { school: SchoolRecord }) {
               className={`school-badge school-badge--soft school-badge--${financeTone}`}
             >
               {school.financeType}
+            </span>
+          ) : null}
+          {hasUpcomingEvent ? (
+            <span className="school-badge school-badge--event">
+              <Calendar size={11} strokeWidth={2.2} aria-hidden="true" />
+              <span>近期開放日</span>
             </span>
           ) : null}
         </div>

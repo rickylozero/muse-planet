@@ -1,0 +1,62 @@
+[
+  {
+    "school_name": "九龍真光中學",
+    "category": "中學",
+    "title": "2027-2028 年度中一入學簡介會暨校園導賞",
+    "event_type": "info_session",
+    "event_date": "2027-01-09",
+    "event_time": "09:30 - 12:00",
+    "registration_deadline": "2027-01-06",
+    "registration_url": "https://www.ktls.edu.hk/",
+    "source_url": "https://www.ktls.edu.hk/",
+    "summary": "介紹中一自行分配學位收生準則、面試流程及課程特色，並設校園導賞與師生交流環節（示範活動資料）。"
+  },
+  {
+    "school_name": "拔萃男書院",
+    "category": "中學",
+    "title": "2027 年度中一入學資訊日暨校園開放日",
+    "event_type": "open_day",
+    "event_date": "2027-01-16",
+    "event_time": "10:00 - 16:00",
+    "registration_deadline": "2027-01-12",
+    "registration_url": "https://www.dbs.edu.hk/",
+    "source_url": "https://www.dbs.edu.hk/",
+    "summary": "開放校園設施、學科展覽、音樂及體育表演，並設 DSE 與 IBDP 課程簡介會（示範活動資料）。"
+  },
+  {
+    "school_name": "浸信會沙田圍呂明才小學",
+    "category": "小學",
+    "title": "2027 年度學校開放日暨 STEAM 體驗日",
+    "event_type": "open_day",
+    "event_date": "2027-01-23",
+    "event_time": "09:00 - 13:00",
+    "registration_deadline": "2027-01-18",
+    "registration_url": "https://www.bstwlmc.edu.hk/",
+    "source_url": "https://www.bstwlmc.edu.hk/",
+    "summary": "設 Maker Lab、數碼天文館及英語互動攤位體驗，歡迎幼稚園高班家長及小朋友親臨參觀（示範活動資料）。"
+  },
+  {
+    "school_name": "喇沙小學",
+    "category": "小學",
+    "title": "2027-2028 小一入學家長簡介會",
+    "event_type": "info_session",
+    "event_date": "2027-02-06",
+    "event_time": "10:00 - 12:30",
+    "registration_deadline": "2027-02-01",
+    "registration_url": "https://www.la-salle.edu.hk/",
+    "source_url": "https://www.la-salle.edu.hk/",
+    "summary": "簡介學校辦學理念、兩文三語教學及小一自行分配學位注意事項（示範活動資料）。"
+  },
+  {
+    "school_name": "聖羅撒幼稚園",
+    "category": "幼稚園",
+    "title": "2027-2028 年度幼兒班（K1）入學報名截止",
+    "event_type": "admission_deadline",
+    "event_date": "2027-02-20",
+    "event_time": "09:00 - 17:00",
+    "registration_deadline": "2027-02-20",
+    "registration_url": "https://www.strosekg.edu.hk/",
+    "source_url": "https://www.strosekg.edu.hk/",
+    "summary": "K1 入學網上及親身遞交申請表截止日期，請家長提前備妥出生證明及相片文件（示範活動資料）。"
+  }
+]

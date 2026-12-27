@@ -20,6 +20,7 @@ import {
   getHkSchoolNetByCode,
   getNearbySchoolNets,
 } from "@/lib/hk-regions";
+import { getUpcomingEventSchoolIdSet } from "@/lib/school-events-server";
 import { getSchoolsBySchoolNet } from "@/lib/schools";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
@@ -101,7 +102,11 @@ export default async function SchoolNetPage({ params }: PageProps) {
     notFound();
   }
 
-  const schools = await getSchoolsBySchoolNet(net.code);
+  const [schools, upcomingEventSchoolIdSet] = await Promise.all([
+    getSchoolsBySchoolNet(net.code),
+    getUpcomingEventSchoolIdSet(),
+  ]);
+  const upcomingEventSchoolIds = Array.from(upcomingEventSchoolIdSet);
   const nearbyNets = getNearbySchoolNets(net.code);
 
   const totalCount = schools.length;
@@ -338,7 +343,11 @@ export default async function SchoolNetPage({ params }: PageProps) {
             </div>
           </div>
 
-          <SchoolNetExplorer netCode={net.code} schools={schools} />
+          <SchoolNetExplorer
+            netCode={net.code}
+            schools={schools}
+            upcomingEventSchoolIds={upcomingEventSchoolIds}
+          />
         </section>
 
         {/* Bottom Related Navigation: Parent District + Nearby Nets */}

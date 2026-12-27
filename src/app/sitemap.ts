@@ -48,6 +48,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.95,
     },
     {
+      url: buildUrl("/schools/events"),
+      lastModified: now,
+      changeFrequency: "daily",
+      priority: 0.92,
+    },
+    {
       url: buildUrl("/about"),
       lastModified: now,
       changeFrequency: "monthly",

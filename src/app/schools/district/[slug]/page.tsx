@@ -24,6 +24,7 @@ import {
   getNetsForDistrict,
   getSiblingDistricts,
 } from "@/lib/hk-regions";
+import { getUpcomingEventSchoolIdSet } from "@/lib/school-events-server";
 import { getSchoolsByDistrict } from "@/lib/schools";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
@@ -96,7 +97,11 @@ export default async function DistrictSchoolsPage({ params }: PageProps) {
     notFound();
   }
 
-  const schools = await getSchoolsByDistrict(district.name);
+  const [schools, upcomingEventSchoolIdSet] = await Promise.all([
+    getSchoolsByDistrict(district.name),
+    getUpcomingEventSchoolIdSet(),
+  ]);
+  const upcomingEventSchoolIds = Array.from(upcomingEventSchoolIdSet);
   const districtNets = getNetsForDistrict(district.name);
   const siblingDistricts = getSiblingDistricts(district.slug);
 
@@ -385,6 +390,7 @@ export default async function DistrictSchoolsPage({ params }: PageProps) {
           <DistrictSchoolExplorer
             districtName={district.name}
             schools={schools}
+            upcomingEventSchoolIds={upcomingEventSchoolIds}
           />
         </section>
 
