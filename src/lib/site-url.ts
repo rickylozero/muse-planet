@@ -20,7 +20,11 @@ export function getCanonicalSiteUrl(): URL | undefined {
     if (!isHttps || hasCredentials || isPreviewOrLocalHost || !isOriginOnly) {
       return undefined;
     }
-    return new URL(`${candidate.origin}/`);
+    const normalizedOrigin =
+      hostname === "muse-planet.com"
+        ? "https://www.muse-planet.com"
+        : candidate.origin;
+    return new URL(`${normalizedOrigin}/`);
   } catch {
     return undefined;
   }
