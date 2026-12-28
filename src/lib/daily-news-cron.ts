@@ -9,7 +9,7 @@ import {
 export const ORIGINAL_SOURCE_NAME = "沐智星球編輯部";
 export const ORIGINAL_SOURCE_URL = "https://www.muse-planet.com/#today";
 export const DEFAULT_NOTIFY_EMAIL = "museplanet.info@gmail.com";
-export const DEFAULT_FROM_EMAIL = "沐智星球親子平台 <onboarding@resend.dev>";
+export const DEFAULT_FROM_EMAIL = "沐智星球 Muse Planet <onboarding@resend.dev>";
 
 const DEFAULT_GEMINI_MODELS = [
   "gemini-3.5-flash-lite",

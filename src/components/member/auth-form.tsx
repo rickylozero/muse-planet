@@ -2,14 +2,27 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { CheckCircle2, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+
+type AuthMode = "signin" | "signup" | "forgot";
 
 type AuthFormProps = {
   nextPath?: string;
   initialError?: string | null;
   reasonHint?: string | null;
   compact?: boolean;
+  onSuccess?: () => void;
 };
 
 function GoogleMark() {
@@ -41,25 +54,78 @@ function GoogleMark() {
   );
 }
 
+function translateAuthError(rawMessage: string): string {
+  const lower = rawMessage.toLowerCase();
+  if (
+    lower.includes("invalid login credentials") ||
+    lower.includes("invalid_credentials")
+  ) {
+    return "電郵地址或密碼錯誤，請檢查後重試。";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "此電郵尚未完成驗證，請先查閱電郵信箱並點擊驗證連結。";
+  }
+  if (
+    lower.includes("user already registered") ||
+    lower.includes("already been registered")
+  ) {
+    return "此電郵地址已被註冊，請直接切換至「會員登入」或使用「忘記密碼」。";
+  }
+  if (lower.includes("password should be at least")) {
+    return "密碼長度最少需要 6 位字元。";
+  }
+  if (
+    lower.includes("rate limit") ||
+    lower.includes("too many requests") ||
+    lower.includes("over_email_send_rate_limit")
+  ) {
+    return "操作過於頻繁，請稍候片刻再試。";
+  }
+  if (
+    lower.includes("unable to validate email") ||
+    lower.includes("invalid email")
+  ) {
+    return "請輸入有效的電郵地址。";
+  }
+  if (lower.includes("weak password")) {
+    return "密碼強度不足，請使用至少 6 位英文字母與數字組合。";
+  }
+  return rawMessage || "登入或驗證過程發生錯誤，請稍後再試。";
+}
+
 export function AuthForm({
   nextPath = "/member",
   initialError = null,
   reasonHint = null,
   compact = false,
+  onSuccess,
 }: AuthFormProps) {
+  const router = useRouter();
+  const [mode, setMode] = useState<AuthMode>("signin");
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [email, setEmail] = useState("");
-  const [emailLoading, setEmailLoading] = useState(false);
-  const [sentEmail, setSentEmail] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const safeNext =
     nextPath.startsWith("/") && !nextPath.startsWith("//")
       ? nextPath
       : "/member";
 
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setConfirmPassword("");
+  };
+
   const handleGoogleSignIn = async () => {
     setErrorMessage(null);
+    setSuccessMessage(null);
     setGoogleLoading(true);
     try {
       const supabase = createSupabaseBrowserClient();
@@ -78,7 +144,7 @@ export function AuthForm({
       });
 
       if (error) {
-        setErrorMessage(error.message || "Google 登入失敗，請稍後再試。");
+        setErrorMessage(translateAuthError(error.message));
         setGoogleLoading(false);
       }
     } catch {
@@ -87,42 +153,113 @@ export function AuthForm({
     }
   };
 
-  const handleMagicLinkSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
+    setSuccessMessage(null);
 
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setErrorMessage("請輸入有效的電郵地址。");
       return;
     }
 
-    setEmailLoading(true);
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setErrorMessage("會員登入服務暫時未啟用，請稍後再試。");
+      return;
+    }
+
+    if (mode === "forgot") {
+      setSubmitting(true);
+      try {
+        const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`;
+        const { error } = await supabase.auth.resetPasswordForEmail(
+          trimmedEmail,
+          { redirectTo },
+        );
+        if (error) {
+          setErrorMessage(translateAuthError(error.message));
+        } else {
+          setSuccessMessage(
+            `已發送重設密碼電郵至 ${trimmedEmail}，請查閱信箱並點擊連結設定新密碼。`,
+          );
+        }
+      } catch {
+        setErrorMessage("發送重設密碼電郵時發生錯誤，請稍後再試。");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMessage("密碼長度最少需要 6 位字元。");
+      return;
+    }
+
+    if (mode === "signup" && password !== confirmPassword) {
+      setErrorMessage("兩次輸入的密碼不一致，請重新確認。");
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      const supabase = createSupabaseBrowserClient();
-      if (!supabase) {
-        setErrorMessage("會員登入服務暫時未啟用，請稍後再試。");
-        setEmailLoading(false);
+      if (mode === "signin") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (error) {
+          setErrorMessage(translateAuthError(error.message));
+          return;
+        }
+        onSuccess?.();
+        router.push(safeNext);
+        router.refresh();
         return;
       }
 
+      // Sign up new account
       const emailRedirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
-      const { error } = await supabase.auth.signInWithOtp({
+      const { data, error } = await supabase.auth.signUp({
         email: trimmedEmail,
+        password,
         options: {
           emailRedirectTo,
         },
       });
 
       if (error) {
-        setErrorMessage(error.message || "未能發送登入連結，請稍後再試。");
+        setErrorMessage(translateAuthError(error.message));
+        return;
+      }
+
+      // Supabase returns empty identities array if email is already registered
+      if (
+        data.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+      ) {
+        setErrorMessage(
+          "此電郵地址已被註冊，請直接切換至「會員登入」或使用「忘記密碼」。",
+        );
+        return;
+      }
+
+      if (data.session) {
+        onSuccess?.();
+        router.push(safeNext);
+        router.refresh();
       } else {
-        setSentEmail(trimmedEmail);
+        setSuccessMessage(
+          `註冊成功！我們已發送驗證電郵至 ${trimmedEmail}，請點擊信中連結以啟用帳號。`,
+        );
       }
     } catch {
-      setErrorMessage("發送電郵時發生錯誤，請稍後再試。");
+      setErrorMessage("處理請求時發生錯誤，請稍後再試。");
     } finally {
-      setEmailLoading(false);
+      setSubmitting(false);
     }
   };
 
@@ -133,10 +270,16 @@ export function AuthForm({
           <Sparkles size={13} strokeWidth={2.1} aria-hidden="true" />
           <span>MUSE PLANET MEMBER</span>
         </span>
-        <h2 className="auth-form-title">登入沐智星球會員</h2>
+        <h2 className="auth-form-title">
+          {mode === "signup"
+            ? "註冊沐智星球會員"
+            : mode === "forgot"
+              ? "重設會員密碼"
+              : "登入沐智星球會員"}
+        </h2>
         <p className="auth-form-subtitle">
           {reasonHint ||
-            "一鍵收藏心儀學校、記下升學備忘錄，並自動整理專屬開放日及面試日程。"}
+            "一鍵收藏心儀學校、記下升學備忘錄，並使用專屬開放日日程與英文默書溫習室。"}
         </p>
       </div>
 
@@ -146,71 +289,198 @@ export function AuthForm({
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={handleGoogleSignIn}
-        disabled={googleLoading || emailLoading}
-        className="auth-google-btn"
-      >
-        <GoogleMark />
-        <span>
-          {googleLoading ? "正在前往 Google 驗證…" : "使用 Google 帳號一鍵登入"}
-        </span>
-      </button>
-
-      <div className="auth-divider" aria-hidden="true">
-        <span>或使用電郵免密碼登入</span>
-      </div>
-
-      {sentEmail ? (
+      {successMessage ? (
         <div className="auth-alert auth-alert--success" role="status">
           <CheckCircle2 size={18} strokeWidth={2} aria-hidden="true" />
           <div>
-            <strong>已發送免密碼登入連結！</strong>
-            <p>
-              請前往 <strong>{sentEmail}</strong> 查閱電郵並點擊登入按鈕，即可自動返回沐智星球。
-            </p>
+            <p style={{ margin: 0 }}>{successMessage}</p>
           </div>
         </div>
-      ) : (
-        <form onSubmit={handleMagicLinkSubmit} className="auth-magic-form">
-          <label htmlFor="member-magic-email" className="auth-field-label">
-            Email 免密碼登入連結（Magic Link）
+      ) : null}
+
+      {mode !== "forgot" ? (
+        <>
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={googleLoading || submitting}
+            className="auth-google-btn"
+          >
+            <GoogleMark />
+            <span>
+              {googleLoading
+                ? "正在前往 Google 驗證…"
+                : "使用 Google 帳號一鍵登入"}
+            </span>
+          </button>
+
+          <div className="auth-divider" aria-hidden="true">
+            <span>或使用電郵及密碼</span>
+          </div>
+
+          <div className="auth-mode-tabs" role="tablist" aria-label="登入或註冊">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "signin"}
+              className={
+                mode === "signin" ? "auth-mode-tab is-active" : "auth-mode-tab"
+              }
+              onClick={() => switchMode("signin")}
+            >
+              會員登入
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "signup"}
+              className={
+                mode === "signup" ? "auth-mode-tab is-active" : "auth-mode-tab"
+              }
+              onClick={() => switchMode("signup")}
+            >
+              註冊新帳號
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      <form onSubmit={handleSubmit} className="auth-password-form" noValidate>
+        <div className="auth-field">
+          <label htmlFor="member-auth-email" className="auth-field-label">
+            電郵地址
           </label>
-          <div className="auth-magic-row">
+          <div className="auth-input-wrap">
+            <Mail
+              size={15}
+              strokeWidth={2}
+              className="auth-input-icon"
+              aria-hidden="true"
+            />
+            <input
+              id="member-auth-email"
+              type="email"
+              autoComplete="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@example.com"
+              className="auth-email-input"
+            />
+          </div>
+        </div>
+
+        {mode !== "forgot" ? (
+          <div className="auth-field">
+            <div className="auth-field-label-row">
+              <label htmlFor="member-auth-password" className="auth-field-label">
+                密碼（最少 6 位字元）
+              </label>
+              {mode === "signin" ? (
+                <button
+                  type="button"
+                  className="auth-text-link"
+                  onClick={() => switchMode("forgot")}
+                >
+                  忘記密碼？
+                </button>
+              ) : null}
+            </div>
             <div className="auth-input-wrap">
-              <Mail
+              <Lock
                 size={15}
                 strokeWidth={2}
                 className="auth-input-icon"
                 aria-hidden="true"
               />
               <input
-                id="member-magic-email"
-                type="email"
-                autoComplete="email"
+                id="member-auth-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={
+                  mode === "signup" ? "new-password" : "current-password"
+                }
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="請輸入最少 6 位密碼"
+                className="auth-email-input auth-password-input"
+              />
+              <button
+                type="button"
+                className="auth-password-toggle"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "隱藏密碼" : "顯示密碼"}
+              >
+                {showPassword ? (
+                  <EyeOff size={15} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Eye size={15} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {mode === "signup" ? (
+          <div className="auth-field">
+            <label
+              htmlFor="member-auth-confirm-password"
+              className="auth-field-label"
+            >
+              確認密碼
+            </label>
+            <div className="auth-input-wrap">
+              <KeyRound
+                size={15}
+                strokeWidth={2}
+                className="auth-input-icon"
+                aria-hidden="true"
+              />
+              <input
+                id="member-auth-confirm-password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                required
+                minLength={6}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="請再次輸入密碼"
                 className="auth-email-input"
               />
             </div>
-            <button
-              type="submit"
-              disabled={emailLoading || googleLoading}
-              className="auth-magic-btn"
-            >
-              {emailLoading ? "發送中…" : "發送登入連結"}
-            </button>
           </div>
-        </form>
-      )}
+        ) : null}
+
+        <button
+          type="submit"
+          disabled={submitting || googleLoading}
+          className="auth-submit-btn"
+        >
+          {submitting
+            ? "處理中…"
+            : mode === "signup"
+              ? "建立會員帳號"
+              : mode === "forgot"
+                ? "發送重設密碼電郵"
+                : "電郵密碼登入"}
+        </button>
+
+        {mode === "forgot" ? (
+          <button
+            type="button"
+            className="auth-back-mode-btn"
+            onClick={() => switchMode("signin")}
+          >
+            返回會員登入
+          </button>
+        ) : null}
+      </form>
 
       <p className="auth-legal-note">
         <ShieldCheck size={14} strokeWidth={2} aria-hidden="true" />
         <span>
-          登入即表示閣下同意本平台之{" "}
+          登入或註冊即表示閣下同意本平台之{" "}
           <Link href="/terms" className="legal-inline-link">
             使用條款
           </Link>{" "}
@@ -218,7 +488,14 @@ export function AuthForm({
           <Link href="/privacy" className="legal-inline-link">
             私隱政策
           </Link>
-          。我們僅收集姓名、電郵及頭像作會員服務之用。
+          。如需協助請電郵至{" "}
+          <a
+            href="mailto:museplanet.info@gmail.com"
+            className="legal-inline-link"
+          >
+            museplanet.info@gmail.com
+          </a>
+          。
         </span>
       </p>
     </div>

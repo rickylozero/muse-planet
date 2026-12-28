@@ -51,7 +51,12 @@ export function AuthModal({
           <X size={18} strokeWidth={2} aria-hidden="true" />
         </button>
 
-        <AuthForm nextPath={nextPath} reasonHint={reasonHint} compact />
+        <AuthForm
+          nextPath={nextPath}
+          reasonHint={reasonHint}
+          compact
+          onSuccess={onClose}
+        />
       </div>
     </div>
   );

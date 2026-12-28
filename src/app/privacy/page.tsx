@@ -56,7 +56,7 @@ export default function PrivacyPage() {
                   <strong>Google 帳號一鍵登入（Google OAuth）</strong>：當閣下選擇透過 Google 帳號登入沐智星球 Muse Planet 時，本平台<strong>僅收集閣下的姓名、電郵地址及頭像</strong>（即 Google 基本個人檔案 <code>email</code> 與 <code>profile</code> 權限），<strong>絕不會讀取、存取或儲存閣下其他 Google 服務（例如 Gmail、Google 雲端硬碟、通訊錄或日曆）之任何資料</strong>。
                 </li>
                 <li>
-                  <strong>電郵免密碼登入（Magic Link）與會員主動填寫之設定</strong>：如透過電郵免密碼連結登入，本平台僅使用閣下提供的電郵地址進行身份驗證；登入後，系統會儲存閣下主動新增的心儀學校收藏、私人升學備忘錄、自訂默書清單、錯題重溫記錄及選填之目標校網設定。
+                  <strong>電郵及密碼登入與會員主動填寫之設定</strong>：如選擇以電郵及密碼註冊或登入，本平台會透過安全加密驗證服務處理您的電郵地址與密碼（密碼以單向雜湊加密保存，平台無法讀取明文）；登入後，系統會儲存閣下主動新增的心儀學校收藏、私人升學備忘錄、自訂默書清單、錯題重溫記錄及選填之目標校網設定。
                 </li>
                 <li>
                   <strong>主動電郵聯絡</strong>：當閣下透過電郵聯絡我們（例如查詢內容、提交勘誤或提出意見）時，我們會收到閣下的電郵地址及閣下於信件中自願提供的內容。

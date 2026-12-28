@@ -562,7 +562,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
               <Lock size={28} strokeWidth={1.8} aria-hidden="true" />
               <h3>免費登入即可建立專屬默書庫</h3>
               <p>
-                使用 Google 帳號一鍵登入或 Email 免密碼登入，即可建立無限份學校默書清單並自動雲端同步。
+                使用 Google 帳號一鍵登入或電郵及密碼登入，即可建立無限份學校默書清單並自動雲端同步。
               </p>
               <button
                 type="button"

@@ -63,7 +63,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 把孩子的升學準備，整理成安心清單
               </h1>
               <p className="member-auth-benefits-desc">
-                免費註冊即可跨裝置同步您的選校筆記與重要升學日期，全程免記密碼。
+                免費註冊即可跨裝置同步您的選校筆記、重要升學日期與英文默書清單，支援 Google 一鍵登入或電郵密碼管理帳號。
               </p>
 
               <ul className="member-auth-benefit-list">

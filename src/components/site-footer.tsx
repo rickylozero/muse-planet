@@ -19,6 +19,7 @@ export function SiteFooter() {
           <Link href="/about">關於我們</Link>
           <Link href="/privacy">私隱政策</Link>
           <Link href="/terms">使用條款與免責聲明</Link>
+          <a href="mailto:museplanet.info@gmail.com">museplanet.info@gmail.com</a>
         </nav>
 
         <span className="footer-mark">© 2026 沐智星球 Muse Planet</span>
