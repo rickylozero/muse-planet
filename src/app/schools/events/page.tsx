@@ -20,7 +20,7 @@ import {
 } from "@/lib/school-events-server";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 900;
 
 export async function generateMetadata(): Promise<Metadata> {
   const events = await getAllUpcomingSchoolEvents();

@@ -1058,7 +1058,7 @@ export async function suggestSchools(
   }
 }
 
-export async function getSchoolById(
+async function fetchSchoolByIdUncached(
   rawIdentifier: string,
 ): Promise<SchoolRecord | null> {
   const identifier = rawIdentifier.trim();
@@ -1203,6 +1203,25 @@ export async function getSchoolById(
   } catch (err) {
     console.error("[schools] Unexpected getSchoolById error", err);
     return null;
+  }
+}
+
+const getCachedSchoolById = unstable_cache(
+  async (identifier: string) => fetchSchoolByIdUncached(identifier),
+  ["hk-school-by-id-v1"],
+  { revalidate: 3600 },
+);
+
+export async function getSchoolById(
+  rawIdentifier: string,
+): Promise<SchoolRecord | null> {
+  const identifier = rawIdentifier.trim();
+  if (!identifier) return null;
+
+  try {
+    return await getCachedSchoolById(identifier);
+  } catch {
+    return fetchSchoolByIdUncached(identifier);
   }
 }
 

@@ -76,7 +76,7 @@ import {
 } from "@/lib/schools";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 type PageProps = {
   params: Promise<{ id: string }>;
