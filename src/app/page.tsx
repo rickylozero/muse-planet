@@ -108,14 +108,15 @@ export default async function Home() {
           <div className="hero-copy">
             <p className="eyebrow">
               <span className="eyebrow-dot" aria-hidden="true" />
-              專為香港家長打造的智慧教育平台
+              香港親子升學與教育資訊平台
             </p>
             <h1 className="hero-title" id="hero-title">
+              <span className="hero-brand-kicker">沐智星球 Muse Planet</span>
               <span className="hero-title-line">讓資訊有方向，</span>
               <span className="hero-title-highlight">陪孩子自在探索成長。</span>
             </h1>
             <p className="hero-description">
-              教育快訊、全港學校資料庫與親子日常，沿著清楚可靠的資訊軌道，陪孩子自在探索。
+              沐智星球 Muse Planet 是一個香港親子升學與教育資訊平台，提供全港學校資料庫查詢、開放日及升學日程整理，以及會員個人收藏與學習工具服務。
             </p>
             <div className="hero-actions">
               <Link

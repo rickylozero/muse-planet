@@ -12244,5 +12244,16 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   }
 }
 
+.hero-brand-kicker {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--forest);
+  font-size: clamp(16px, 2vw, 20px);
+  font-weight: 760;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+}
+
+
 
 

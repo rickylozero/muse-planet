@@ -7,12 +7,12 @@ import { SiteHeader } from "@/components/site-header";
 export const metadata: Metadata = {
   title: "使用條款與免責聲明",
   description:
-    "沐智星球親子平台 (Muse Planet) 使用條款與免責聲明，涵蓋健康 Tips 非醫療診斷聲明、全港學校資料庫及開放日時間表以官方公佈為準，以及外部新聞版權歸屬。",
+    "沐智星球 Muse Planet 使用條款與免責聲明，涵蓋健康 Tips 非醫療診斷聲明、全港學校資料庫及開放日時間表以官方公佈為準，以及外部新聞版權歸屬。",
   alternates: { canonical: "/terms" },
   openGraph: {
-    title: "使用條款與免責聲明｜沐智星球親子平台 (Muse Planet)",
+    title: "使用條款與免責聲明｜沐智星球 Muse Planet",
     description:
-      "查閱沐智星球親子平台之使用條款、健康資訊免責聲明、全港學校資料庫與開放日時間表官方準則及外部新聞版權聲明。",
+      "查閱沐智星球 Muse Planet 之使用條款、健康資訊免責聲明、全港學校資料庫與開放日時間表官方準則及外部新聞版權聲明。",
     url: "/terms",
     type: "website",
     locale: "zh_HK",
@@ -40,7 +40,7 @@ export default function TermsPage() {
             </div>
             <h1 className="topic-reader-title">使用條款與免責聲明</h1>
             <p className="topic-reader-subtitle">
-              歡迎使用沐智星球親子平台（Muse Planet，下稱「本平台」）。當閣下瀏覽或使用本網站任何內容及服務，即表示閣下已閱讀、理解並同意遵守以下條款與免責聲明。
+              歡迎使用沐智星球 Muse Planet（下稱「本平台」）。當閣下瀏覽或使用本網站任何內容及服務，即表示閣下已閱讀、理解並同意遵守以下條款與免責聲明。
             </p>
           </header>
 

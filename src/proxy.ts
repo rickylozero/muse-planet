@@ -12,11 +12,17 @@ export async function proxy(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname;
+
+  // Always allow public legal/compliance pages without touching auth cookies
+  if (pathname === "/privacy" || pathname === "/terms") {
+    return NextResponse.next();
+  }
+
   const hasSupabaseCookie = request.cookies
     .getAll()
     .some((cookie) => cookie.name.startsWith("sb-"));
 
-  // Skip session refresh network round-trip on public pages when visitor has no auth cookie.
+  // Skip session refresh network round-trip on public pages (including "/") when visitor has no auth cookie.
   if (!hasSupabaseCookie && !pathname.startsWith("/member")) {
     return NextResponse.next();
   }

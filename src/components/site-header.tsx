@@ -21,7 +21,7 @@ export function SiteHeader() {
   return (
     <header className="site-header">
       <div className="page-shell header-inner">
-        <Link href="/" className="brand" aria-label="沐智星球親子平台首頁">
+        <Link href="/" className="brand" aria-label="沐智星球 Muse Planet 首頁">
           <span className="brand-mark" aria-hidden="true">
             <Orbit size={27} strokeWidth={1.8} />
             <span className="brand-metal-star brand-metal-star--one" />
@@ -29,8 +29,8 @@ export function SiteHeader() {
             <span className="brand-metal-star brand-metal-star--three" />
           </span>
           <span className="brand-copy">
-            <span className="brand-name">沐智星球親子平台</span>
-            <span className="brand-tagline">MUSE PLANET · WISDOM FOR FAMILIES</span>
+            <span className="brand-name">沐智星球 Muse Planet</span>
+            <span className="brand-tagline">HK EDUCATION &amp; FAMILY PLATFORM</span>
           </span>
         </Link>
 

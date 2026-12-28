@@ -8,9 +8,11 @@ export function SiteFooter() {
         <div className="footer-brand-block">
           <Link className="footer-brand" href="/">
             <Orbit size={18} strokeWidth={1.6} aria-hidden="true" />
-            <span>沐智星球親子平台</span>
+            <span>沐智星球 Muse Planet</span>
           </Link>
-          <p className="footer-tagline">把資訊梳理好，陪孩子自在成長。</p>
+          <p className="footer-tagline">
+            香港親子升學與教育資訊平台 · 把資訊梳理好，陪孩子自在成長。
+          </p>
         </div>
 
         <nav className="footer-links" aria-label="網站資訊與合規條款">
@@ -19,7 +21,7 @@ export function SiteFooter() {
           <Link href="/terms">使用條款與免責聲明</Link>
         </nav>
 
-        <span className="footer-mark">MUSE PLANET · GROW WITH WISDOM</span>
+        <span className="footer-mark">© 2026 沐智星球 Muse Planet</span>
       </div>
     </footer>
   );

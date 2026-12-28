@@ -5,11 +5,9 @@ import { SchoolCompareProvider } from "@/components/school-compare-provider";
 import { getCanonicalSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
-const brandName = "沐智星球親子平台";
-const brandEnglishName = "Muse Planet";
-const brandFullName = `${brandName} (${brandEnglishName})`;
+const brandFullName = "沐智星球 Muse Planet";
 const siteDescription =
-  "專為香港家長打造的智慧教育平台，每日整合香港教育快訊、教育局焦點公告、升學遊學指南、學習技巧與健康 Tips，陪孩子自在探索成長。";
+  "沐智星球 Muse Planet 是一個香港親子升學與教育資訊平台，提供全港學校資料庫查詢、開放日及升學日程整理，以及會員個人收藏與學習工具服務。";
 const defaultSiteUrl = new URL("https://www.muse-planet.com");
 const siteUrl = getCanonicalSiteUrl() ?? defaultSiteUrl;
 const socialImageUrl = new URL("/social-card.png", siteUrl).toString();
@@ -17,7 +15,7 @@ const socialImageUrl = new URL("/social-card.png", siteUrl).toString();
 export const metadata: Metadata = {
   metadataBase: siteUrl,
   title: {
-    default: `${brandFullName}｜香港親子教育與升學資訊`,
+    default: `${brandFullName}｜香港親子升學與教育資訊平台`,
     template: `%s | ${brandFullName}`,
   },
   description: siteDescription,
