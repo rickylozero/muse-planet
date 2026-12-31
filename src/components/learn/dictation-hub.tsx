@@ -33,13 +33,14 @@ import {
   DECK_LEVEL_SHORT_LABELS,
   LEVEL_FILTER_OPTIONS,
   PLATFORM_CATEGORIES,
+  buildPlatformDeckGroups,
   computeLevelInfo,
   computeNextStreak,
   getCustomCategoryLabel,
-  matchesLevelFilter,
   type LearningDeck,
   type LearningItem,
   type LevelFilterKey,
+  type PlatformDeckGroup,
   type UserDeckProgress,
   type UserLearningStats,
   type UserMistakeEntry,
@@ -48,13 +49,6 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type DictationHubProps = {
   initialPlatformDecks: LearningDeck[];
-};
-
-type DeckGroup = {
-  groupKey: string;
-  groupTitle: string;
-  category: LearningDeck["category"];
-  decks: LearningDeck[];
 };
 
 const DEFAULT_STATS: UserLearningStats = {
@@ -307,36 +301,20 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
     [initialPlatformDecks],
   );
 
-  const groupedPlatformDecks = useMemo<DeckGroup[]>(() => {
-    const filtered = initialPlatformDecks.filter((d) => {
-      if (selectedCategory !== "all" && d.category !== selectedCategory) {
-        return false;
-      }
-      return matchesLevelFilter(d.level, selectedLevel);
-    });
+  const totalGroupCount = useMemo(
+    () => buildPlatformDeckGroups(initialPlatformDecks, "all", "all").length,
+    [initialPlatformDecks],
+  );
 
-    const groups: DeckGroup[] = [];
-    const byKey = new Map<string, DeckGroup>();
-
-    for (const deck of filtered) {
-      const key = deck.groupKey ?? deck.id;
-      const existing = byKey.get(key);
-      if (existing) {
-        existing.decks.push(deck);
-      } else {
-        const nextGroup: DeckGroup = {
-          groupKey: key,
-          groupTitle: deck.groupTitle ?? deck.title,
-          category: deck.category,
-          decks: [deck],
-        };
-        byKey.set(key, nextGroup);
-        groups.push(nextGroup);
-      }
-    }
-
-    return groups;
-  }, [initialPlatformDecks, selectedCategory, selectedLevel]);
+  const groupedPlatformDecks = useMemo<PlatformDeckGroup[]>(
+    () =>
+      buildPlatformDeckGroups(
+        initialPlatformDecks,
+        selectedCategory,
+        selectedLevel,
+      ),
+    [initialPlatformDecks, selectedCategory, selectedLevel],
+  );
 
   const handleOpenDeck = (deck: LearningDeck, mode: SessionMode) => {
     const canAccess =
@@ -684,7 +662,9 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           onClick={() => setActiveTab("platform")}
         >
           <BookOpen size={16} strokeWidth={2} aria-hidden="true" />
-          <span>Part A：平台皇牌教材（{initialPlatformDecks.length} 單元）</span>
+          <span>
+            Part A：平台皇牌教材（{totalGroupCount} 大主題・{initialPlatformDecks.length} 單元）
+          </span>
         </button>
 
         <button
@@ -761,25 +741,28 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
             </div>
           </div>
 
-          <div className="dict-deck-grid">
+          <div className="dict-deck-grid dict-deck-grid--grouped">
             {groupedPlatformDecks.map((group) => {
               const selectedId = groupDeckSelection[group.groupKey];
-              const activeDeck =
-                group.decks.find((d) => d.id === selectedId) ?? group.decks[0];
-              if (!activeDeck) return null;
+              const activeEntry =
+                group.entries.find((e) => e.deck.id === selectedId) ??
+                group.entries[0];
+              if (!activeEntry) return null;
 
+              const activeDeck = activeEntry.deck;
               const catMeta = PLATFORM_CATEGORIES.find(
                 (c) => c.key === activeDeck.category,
               );
               const isLocked = !activeDeck.isFreePreview && !user;
               const progress = progressMap[activeDeck.id];
-              const hasMultipleLevels = group.decks.length > 1;
 
               return (
                 <article
                   key={group.groupKey}
                   className={
-                    isLocked ? "dict-deck-card is-locked" : "dict-deck-card"
+                    isLocked
+                      ? "dict-deck-card dict-deck-card--grouped is-locked"
+                      : "dict-deck-card dict-deck-card--grouped"
                   }
                 >
                   <div className="dict-deck-top">
@@ -808,65 +791,71 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
                     )}
                   </div>
 
-                  <h2 className="dict-deck-title">{group.groupTitle}</h2>
+                  <div className="dict-group-head">
+                    <h2 className="dict-deck-title">{group.groupTitle}</h2>
+                    <p className="dict-group-intro">{group.groupIntro}</p>
+                  </div>
 
-                  {/* Inline Level Switcher inside multi-level group cards */}
-                  {hasMultipleLevels ? (
-                    <div
-                      className="dict-group-level-tabs"
-                      role="tablist"
-                      aria-label={`${group.groupTitle} 等級切換`}
-                    >
-                      {group.decks.map((d) => {
-                        const isActiveLevel = d.id === activeDeck.id;
-                        const levelStars = progressMap[d.id]?.stars ?? 0;
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={isActiveLevel}
-                            className={
-                              isActiveLevel
-                                ? "dict-group-level-tab is-active"
-                                : "dict-group-level-tab"
-                            }
-                            onClick={() =>
-                              setGroupDeckSelection((prev) => ({
-                                ...prev,
-                                [group.groupKey]: d.id,
-                              }))
-                            }
-                          >
-                            <span>{d.level}</span>
-                            {user && levelStars > 0 ? (
-                              <span className="dict-tab-star-badge">
-                                ★{levelStars}
-                              </span>
-                            ) : !user && d.isFreePreview ? (
-                              <span className="dict-tab-free-dot" title="免費試玩" />
-                            ) : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : null}
+                  {/* Inline Segmented Switcher for Sub-types / Level 1-3 */}
+                  <div
+                    className="dict-group-level-tabs"
+                    role="tablist"
+                    aria-label={`${group.groupTitle} 單元與等級切換`}
+                  >
+                    {group.entries.map(({ deck: d, tabLabel }) => {
+                      const isActiveOption = d.id === activeDeck.id;
+                      const optionStars = progressMap[d.id]?.stars ?? 0;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActiveOption}
+                          className={
+                            isActiveOption
+                              ? "dict-group-level-tab is-active"
+                              : "dict-group-level-tab"
+                          }
+                          onClick={() =>
+                            setGroupDeckSelection((prev) => ({
+                              ...prev,
+                              [group.groupKey]: d.id,
+                            }))
+                          }
+                        >
+                          <span>{tabLabel}</span>
+                          {user && optionStars > 0 ? (
+                            <span className="dict-tab-star-badge">
+                              ★{optionStars}
+                            </span>
+                          ) : !user && d.isFreePreview ? (
+                            <span
+                              className="dict-tab-free-dot"
+                              title="免費試玩"
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  <p className="dict-deck-desc">{activeDeck.description}</p>
-
-                  {activeDeck.ruleTip ? (
-                    <p className="dict-card-rule-tip">
-                      <Lightbulb size={13} strokeWidth={2} aria-hidden="true" />
-                      <span>{activeDeck.ruleTip}</span>
-                    </p>
-                  ) : null}
+                  {/* Live-updated Selected Unit Details */}
+                  <div className="dict-group-active-panel">
+                    <p className="dict-deck-desc">{activeDeck.description}</p>
+                    {activeDeck.ruleTip ? (
+                      <p className="dict-card-rule-tip">
+                        <Lightbulb size={13} strokeWidth={2} aria-hidden="true" />
+                        <span>{activeDeck.ruleTip}</span>
+                      </p>
+                    ) : null}
+                  </div>
 
                   <div className="dict-deck-footer">
                     <div className="dict-deck-meta-left">
                       <span className="dict-deck-count">
                         共 {activeDeck.items.length} 題
                       </span>
-                      {user ? <CardStarProgress progress={progress} /> : null}
+                      <CardStarProgress progress={progress} />
                     </div>
 
                     <div className="dict-deck-actions">

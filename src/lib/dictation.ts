@@ -258,6 +258,188 @@ export const DECK_LEVEL_SHORT_LABELS: Record<DeckLevel, string> = {
   ALL: "綜合",
 };
 
+export type PlatformDeckGroupEntry = {
+  deck: LearningDeck;
+  tabLabel: string;
+};
+
+export type PlatformDeckGroup = {
+  groupKey: string;
+  groupTitle: string;
+  groupIntro: string;
+  category: LearningDeck["category"];
+  order: number;
+  entries: PlatformDeckGroupEntry[];
+};
+
+function resolveDeckGroupMeta(deck: LearningDeck): {
+  groupKey: string;
+  groupTitle: string;
+  groupIntro: string;
+  order: number;
+  tabLabel: string;
+} {
+  const gk = deck.groupKey ?? "";
+  const rt = deck.ruleTag ?? "";
+
+  if (deck.category === "verb_table") {
+    if (
+      gk === "verb_regular" ||
+      gk === "verb_transform" ||
+      rt === "regular_ed" ||
+      rt === "y_to_ied_double"
+    ) {
+      return {
+        groupKey: "verb_group_regular",
+        groupTitle: "規則與字尾變身（+ed / +d、y→ied / 雙寫）",
+        groupIntro:
+          "由規則動詞直接加 ed/d 起步，進階掌握輔音+y 轉 ied 及短母音雙寫字尾變化規律。",
+        order: 10,
+        tabLabel:
+          gk === "verb_transform" || rt === "y_to_ied_double"
+            ? "y→ied / 雙寫字尾"
+            : "+ed / +d 規則",
+      };
+    }
+
+    if (
+      gk === "verb_aaa" ||
+      gk === "verb_abb" ||
+      gk === "verb_abc" ||
+      rt === "aaa_no_change" ||
+      rt === "abb_same" ||
+      rt === "abc_change"
+    ) {
+      const tabLabel =
+        gk === "verb_aaa" || rt === "aaa_no_change"
+          ? "A-A-A 唔變型"
+          : gk === "verb_abb" || rt === "abb_same"
+            ? "A-B-B 兩段相同"
+            : "A-B-C 全身變身";
+      return {
+        groupKey: "verb_group_irregular",
+        groupTitle: "不規則動詞三大規律（A-A-A、A-B-B、A-B-C）",
+        groupIntro:
+          "將高頻不規則動詞歸納為三態不變、後兩態相同及三態全變三大模型，系統化全欄默寫。",
+        order: 20,
+        tabLabel,
+      };
+    }
+
+    return {
+      groupKey: "verb_group_phrasal",
+      groupTitle: "高頻 Phrasal Verbs",
+      groupIntro:
+        "由日常必備、考試常考至高階進階動詞短語，逐級打通閱讀理解與寫作配搭。",
+      order: 30,
+      tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+    };
+  }
+
+  if (deck.category === "writing_upgrade") {
+    return {
+      groupKey: "writing_upgrade_core",
+      groupTitle: "作文「普通字 ➔ 搶分字」升級庫",
+      groupIntro:
+        "由基礎描寫、情感動作至高階成語修飾，每題附普通字對照與萬能套用例句。",
+      order: 40,
+      tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+    };
+  }
+
+  if (deck.category === "spelling_traps") {
+    return {
+      groupKey: "spelling_traps_core",
+      groupTitle: "高頻串字陷阱／易錯字",
+      groupIntro:
+        "針對靜音字母、同音易混字及雙重字母長字逐級特訓，附易錯位口訣徹底避坑。",
+      order: 50,
+      tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+    };
+  }
+
+  if (deck.category === "interview") {
+    return {
+      groupKey: "interview_core",
+      groupTitle: "升學面試高頻詞句",
+      groupIntro:
+        "涵蓋自我介紹、校園閱讀合作到環保與 AI 思辨金句，配合語音跟讀與句子默書。",
+      order: 60,
+      tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+    };
+  }
+
+  if (deck.category === "grammar_usage") {
+    if (gk === "grammar_prepositions" || rt.startsWith("grammar_b")) {
+      return {
+        groupKey: "grammar_prepositions",
+        groupTitle: "高頻介詞應用（Prepositions）",
+        groupIntro:
+          "系統掌握時間地點 in/on/at、方向移動 to/into/onto 及 for/since/during 核心配搭。",
+        order: 80,
+        tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+      };
+    }
+
+    return {
+      groupKey: "grammar_articles_confusables",
+      groupTitle: "冠詞、指示詞與易混詞",
+      groupIntro:
+        "專攻 a/an/the、this/that/these/those、their/there/they're、its/it's 與 much/many 失分位。",
+      order: 70,
+      tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+    };
+  }
+
+  return {
+    groupKey: gk || deck.id,
+    groupTitle: deck.groupTitle ?? deck.title,
+    groupIntro: deck.description,
+    order: 900 + deck.sortOrder,
+    tabLabel: DECK_LEVEL_SHORT_LABELS[deck.level] ?? deck.level,
+  };
+}
+
+export function buildPlatformDeckGroups(
+  decks: LearningDeck[],
+  selectedCategory: string,
+  selectedLevel: LevelFilterKey,
+): PlatformDeckGroup[] {
+  const filtered = decks.filter((d) => {
+    if (selectedCategory !== "all" && d.category !== selectedCategory) {
+      return false;
+    }
+    return matchesLevelFilter(d.level, selectedLevel);
+  });
+
+  const byKey = new Map<string, PlatformDeckGroup>();
+
+  for (const deck of filtered) {
+    const meta = resolveDeckGroupMeta(deck);
+    const existing = byKey.get(meta.groupKey);
+    if (existing) {
+      existing.entries.push({ deck, tabLabel: meta.tabLabel });
+    } else {
+      byKey.set(meta.groupKey, {
+        groupKey: meta.groupKey,
+        groupTitle: meta.groupTitle,
+        groupIntro: meta.groupIntro,
+        category: deck.category,
+        order: meta.order,
+        entries: [{ deck, tabLabel: meta.tabLabel }],
+      });
+    }
+  }
+
+  const groups = Array.from(byKey.values());
+  for (const g of groups) {
+    g.entries.sort((a, b) => a.deck.sortOrder - b.deck.sortOrder);
+  }
+  groups.sort((a, b) => a.order - b.order);
+
+  return groups;
+}
+
 export const SPEECH_RATES: ReadonlyArray<{
   value: number;
   label: string;
