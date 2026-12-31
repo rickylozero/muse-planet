@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,20 +64,54 @@ const VERB_FIELD_LABELS: Record<VerbFieldKey, string> = {
   verbIng: "-ing（進行式）",
 };
 
-function buildVerbMasks(items: LearningItem[]): Record<string, VerbFieldKey[]> {
-  const masks: Record<string, VerbFieldKey[]> = {};
-  const candidates: VerbFieldKey[] = ["verbPast", "verbPp", "verbIng"];
-  items.forEach((item, idx) => {
-    const available = candidates.filter((k) => Boolean(item[k]));
-    if (available.length <= 1) {
-      masks[item.id] = available;
-      return;
+const VERB_TEST_COLUMNS: ReadonlyArray<VerbFieldKey> = [
+  "verbPast",
+  "verbPp",
+  "verbIng",
+];
+
+function getMaskedVerbColumns(item: LearningItem): VerbFieldKey[] {
+  return VERB_TEST_COLUMNS.filter((col) => Boolean(item[col]));
+}
+
+function getGrammarBlankSentence(item: LearningItem): string {
+  if (item.basicWord && item.basicWord.includes("_____")) {
+    return item.basicWord;
+  }
+  if (item.exampleSentence && item.prompt) {
+    const escaped = item.prompt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`\\b${escaped}\\b`, "i");
+    if (regex.test(item.exampleSentence)) {
+      return item.exampleSentence.replace(regex, "_____");
     }
-    const first = available[idx % available.length];
-    const second = available[(idx + 1) % available.length];
-    masks[item.id] = idx % 2 === 0 ? [first, second] : [first];
+  }
+  return item.basicWord ?? item.exampleSentence ?? "_____";
+}
+
+function renderGrammarHighlightedSentence(
+  sentence: string,
+  answer: string,
+): ReactNode {
+  if (!answer.trim()) return sentence;
+  const escaped = answer.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const regex = new RegExp(`(\\b${escaped}\\b)`, "i");
+  const parts = sentence.split(regex);
+  if (parts.length <= 1) return sentence;
+  let highlighted = false;
+  return parts.map((part, idx) => {
+    if (
+      !highlighted &&
+      part.toLowerCase() === answer.trim().toLowerCase()
+    ) {
+      highlighted = true;
+      return (
+        <mark key={idx} className="dict-grammar-highlight">
+          {part}
+        </mark>
+      );
+    }
+    return <span key={idx}>{part}</span>;
   });
-  return masks;
 }
 
 function StarRow({ stars }: { stars: number }) {
@@ -108,7 +142,7 @@ export function DictationSession({
   const [mode, setMode] = useState<SessionMode>(initialMode);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Test mode states (vocab / sentence)
+  // Test mode states (vocab / sentence / grammar)
   const [testInputMode, setTestInputMode] = useState<"typing" | "handwriting">(
     "typing",
   );
@@ -128,9 +162,15 @@ export function DictationSession({
     comboCount: number;
   } | null>(null);
 
-  // Verb Table Test state
-  const verbMasks = useMemo(() => buildVerbMasks(deck.items), [deck.items]);
+  // Verb Table Test state (strict Base-only: Past, PP, -ing all hidden)
+  const [verbTestMode, setVerbTestMode] = useState<"typing" | "handwriting">(
+    "typing",
+  );
   const [verbAnswers, setVerbAnswers] = useState<Record<string, string>>({});
+  const [verbHandwritingRevealed, setVerbHandwritingRevealed] = useState(false);
+  const [verbSelfWrongIds, setVerbSelfWrongIds] = useState<
+    Record<string, boolean>
+  >({});
   const [verbGraded, setVerbGraded] = useState(false);
 
   const items = deck.items;
@@ -138,6 +178,9 @@ export function DictationSession({
     deck.category === "verb_table" ||
     deck.category === "custom_verb" ||
     (items.length > 0 && items.every((i) => i.itemType === "verb"));
+  const isGrammarDeck =
+    deck.category === "grammar_usage" ||
+    (items.length > 0 && items.every((i) => i.itemType === "grammar"));
   const isSentenceDeck =
     deck.category === "interview" ||
     deck.category === "custom_sentence" ||
@@ -147,6 +190,10 @@ export function DictationSession({
 
   const speakCurrent = useCallback(() => {
     if (!currentItem) return;
+    if (currentItem.itemType === "grammar" && currentItem.exampleSentence) {
+      speech.speak(currentItem.exampleSentence, { isSentence: true });
+      return;
+    }
     speech.speak(currentItem.prompt, {
       isSentence: currentItem.itemType === "sentence",
     });
@@ -164,6 +211,8 @@ export function DictationSession({
     setEarnedXp(0);
     setFeedbackBanner(null);
     setVerbAnswers({});
+    setVerbHandwritingRevealed(false);
+    setVerbSelfWrongIds({});
     setVerbGraded(false);
   };
 
@@ -210,7 +259,7 @@ export function DictationSession({
       const nextIdx = currentIndex + 1;
       setCurrentIndex(nextIdx);
       const nextItem = items[nextIdx];
-      if (nextItem) {
+      if (nextItem && nextItem.itemType !== "grammar") {
         speech.speak(nextItem.prompt, {
           isSentence: nextItem.itemType === "sentence",
         });
@@ -257,6 +306,35 @@ export function DictationSession({
     );
   };
 
+  const finalizeVerbTableResults = async (graded: GradedResult[], bestStreak: number, xpAcc: number) => {
+    const correctTotal = graded.filter((r) => r.isCorrect).length;
+    const pct =
+      graded.length > 0 ? Math.round((correctTotal / graded.length) * 100) : 0;
+    const stars = computeStarsFromScore(pct);
+    const completionBonus = pct === 100 ? 20 : pct >= 80 ? 10 : 0;
+    const finalXp = xpAcc + completionBonus;
+
+    setResults(graded);
+    setMaxCombo(bestStreak);
+    setEarnedXp(finalXp);
+    setVerbGraded(true);
+
+    const wrongItemIds = graded
+      .filter((r) => !r.isCorrect)
+      .map((r) => r.item.id);
+    const correctItemIds = graded
+      .filter((r) => r.isCorrect)
+      .map((r) => r.item.id);
+
+    await onCompleteSession({
+      scorePct: pct,
+      stars,
+      earnedXp: finalXp,
+      wrongItemIds,
+      correctItemIds,
+    });
+  };
+
   const handleGradeVerbTable = async () => {
     const graded: GradedResult[] = [];
     let streak = 0;
@@ -264,7 +342,7 @@ export function DictationSession({
     let xpAcc = 0;
 
     for (const item of items) {
-      const maskedFields = verbMasks[item.id] ?? [];
+      const maskedFields = getMaskedVerbColumns(item);
       let allRight = true;
       const userParts: string[] = [];
       const expectedParts: string[] = [];
@@ -298,32 +376,37 @@ export function DictationSession({
       });
     }
 
-    const correctTotal = graded.filter((r) => r.isCorrect).length;
-    const pct =
-      graded.length > 0 ? Math.round((correctTotal / graded.length) * 100) : 0;
-    const stars = computeStarsFromScore(pct);
-    const completionBonus = pct === 100 ? 20 : pct >= 80 ? 10 : 0;
-    const finalXp = xpAcc + completionBonus;
+    await finalizeVerbTableResults(graded, bestStreak, xpAcc);
+  };
 
-    setResults(graded);
-    setMaxCombo(bestStreak);
-    setEarnedXp(finalXp);
-    setVerbGraded(true);
+  const handleGradeVerbHandwriting = async () => {
+    const graded: GradedResult[] = [];
+    let streak = 0;
+    let bestStreak = 0;
+    let xpAcc = 0;
 
-    const wrongItemIds = graded
-      .filter((r) => !r.isCorrect)
-      .map((r) => r.item.id);
-    const correctItemIds = graded
-      .filter((r) => r.isCorrect)
-      .map((r) => r.item.id);
+    for (const item of items) {
+      const isCorrect = !verbSelfWrongIds[item.id];
+      if (isCorrect) {
+        streak += 1;
+        bestStreak = Math.max(bestStreak, streak);
+        xpAcc += 10 + (streak >= 3 ? 5 : 0);
+      } else {
+        streak = 0;
+      }
 
-    await onCompleteSession({
-      scorePct: pct,
-      stars,
-      earnedXp: finalXp,
-      wrongItemIds,
-      correctItemIds,
-    });
+      const expectedParts = getMaskedVerbColumns(item).map(
+        (f) => `${VERB_FIELD_LABELS[f]}: ${item[f] ?? ""}`,
+      );
+      graded.push({
+        item,
+        isCorrect,
+        userAnswer: isCorrect ? "（紙筆自核：正確）" : "（紙筆自核：答錯）",
+        expectedAnswer: expectedParts.join(" / "),
+      });
+    }
+
+    await finalizeVerbTableResults(graded, bestStreak, xpAcc);
   };
 
   const correctCount = results.filter((r) => r.isCorrect).length;
@@ -484,6 +567,59 @@ export function DictationSession({
               </button>
             </div>
           </div>
+        ) : isGrammarDeck ? (
+          <div className="dict-revision-list">
+            <div className="dict-sentence-grid">
+              {items.map((item, idx) => {
+                const fullSentence = item.exampleSentence ?? item.prompt;
+                return (
+                  <article key={item.id} className="dict-flashcard dict-grammar-card">
+                    <div className="dict-flashcard-top">
+                      <span className="dict-card-index">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span className="dict-grammar-answer-pill">
+                        重點文法：<strong>{item.prompt}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="dict-speak-icon-btn"
+                        onClick={() =>
+                          speech.speak(fullSentence, { isSentence: true })
+                        }
+                        aria-label={`朗讀例句 ${fullSentence}`}
+                        title="朗讀完整例句"
+                      >
+                        <Volume2 size={16} strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <p className="dict-grammar-sentence-rev">
+                      {renderGrammarHighlightedSentence(fullSentence, item.prompt)}
+                    </p>
+
+                    {item.meaningZh ? (
+                      <p className="dict-flashcard-meaning">
+                        <Lightbulb size={13} strokeWidth={2} aria-hidden="true" />{" "}
+                        {item.meaningZh}
+                      </p>
+                    ) : null}
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="dict-revision-cta">
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => switchMode("test")}
+              >
+                <span>溫習完成，開始句型填空測驗</span>
+                <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="dict-revision-list">
             <div
@@ -565,10 +701,57 @@ export function DictationSession({
       ) : null}
 
       {/* ================================================================= */}
-      {/* TEST MODE: VERB TABLE                                             */}
+      {/* TEST MODE: VERB TABLE (STRICT BASE-ONLY, ALL 3 FORMS MASKED)      */}
       {/* ================================================================= */}
       {mode === "test" && isVerbDeck ? (
         <div className="dict-verb-table-wrap">
+          <div className="dict-verb-test-header">
+            <p className="dict-verb-hint">
+              {verbGraded
+                ? "下方已顯示完整批改結果，點擊任意動詞可重聽標準讀音。"
+                : verbTestMode === "typing"
+                  ? "只顯示原式（Base）與中文意思，請自行默寫 Past、Past Participle 及 -ing 全部 3 欄，完成後按「提交並即時批改」。"
+                  : verbHandwritingRevealed
+                    ? "已展開完整 4 欄答案！預設全部為「寫對」，請點擊你寫錯的動詞標記「寫錯」，再按下方結算星級。"
+                    : "只顯示原式（Base）與中文意思，請先在紙上完整默寫三欄變化，完成後按「一鍵展開完整 4 欄答案自核」。"}
+            </p>
+
+            {!verbGraded ? (
+              <div className="dict-submode-switch">
+                <button
+                  type="button"
+                  className={
+                    verbTestMode === "typing"
+                      ? "dict-submode-btn is-active"
+                      : "dict-submode-btn"
+                  }
+                  onClick={() => {
+                    setVerbTestMode("typing");
+                    setVerbHandwritingRevealed(false);
+                  }}
+                >
+                  <Keyboard size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>直接打字逐格批改</span>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    verbTestMode === "handwriting"
+                      ? "dict-submode-btn is-active"
+                      : "dict-submode-btn"
+                  }
+                  onClick={() => {
+                    setVerbTestMode("handwriting");
+                    setVerbHandwritingRevealed(false);
+                  }}
+                >
+                  <PenLine size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>紙筆手寫一鍵核對</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+
           {verbGraded ? (
             <div className="dict-score-banner">
               <div className="dict-score-left">
@@ -583,7 +766,9 @@ export function DictationSession({
                   <p>
                     獲得 <strong>+{earnedXp} XP</strong>
                     {maxCombo >= 3 ? ` · 最高連擊 🔥 Combo x${maxCombo}` : ""}
-                    。下方已為答錯欄位標紅並顯示正確串法。
+                    。{verbTestMode === "typing"
+                      ? "答錯欄位已標紅並顯示正確串法，錯題已自動同步。"
+                      : "紙筆自核結果與錯題已自動同步至會員檔案。"}
                   </p>
                 </div>
               </div>
@@ -596,11 +781,7 @@ export function DictationSession({
                 <span>重新測驗</span>
               </button>
             </div>
-          ) : (
-            <p className="dict-verb-hint">
-              請填寫空白的動詞變化欄位，完成後按「提交並即時批改」。點擊原式可聽讀音。
-            </p>
-          )}
+          ) : null}
 
           <div className="dict-table-scroll">
             <table className="dict-verb-table">
@@ -611,32 +792,75 @@ export function DictationSession({
                   <th>Past Participle</th>
                   <th>-ing（進行式）</th>
                   <th>中文意思</th>
+                  {verbTestMode === "handwriting" && verbHandwritingRevealed ? (
+                    <th>自核結果</th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
                 {items.map((item) => {
-                  const masked = verbMasks[item.id] ?? [];
+                  const masked = getMaskedVerbColumns(item);
+                  const isSelfWrong = Boolean(verbSelfWrongIds[item.id]);
+
                   return (
-                    <tr key={item.id}>
+                    <tr
+                      key={item.id}
+                      className={
+                        verbTestMode === "handwriting" &&
+                        verbHandwritingRevealed &&
+                        isSelfWrong
+                          ? "dict-verb-row-wrong"
+                          : undefined
+                      }
+                    >
                       {(["prompt", "verbPast", "verbPp", "verbIng"] as const).map(
                         (col) => {
                           const expected = item[col] ?? "";
                           const isMasked = masked.includes(col);
-                          const key = `${item.id}:${col}`;
-                          const val = verbAnswers[key] ?? "";
-                          const isCellRight =
-                            normalizeDictationAnswer(val) ===
-                            normalizeDictationAnswer(expected);
 
+                          // Base column (prompt) or empty optional column: always visible
                           if (!isMasked) {
+                            return (
+                              <td key={col}>
+                                {expected ? (
+                                  <button
+                                    type="button"
+                                    className="dict-verb-cell-btn"
+                                    onClick={() => speech.speak(expected)}
+                                  >
+                                    <span>{expected}</span>
+                                    <Volume2
+                                      size={12}
+                                      strokeWidth={2}
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            );
+                          }
+
+                          // Handwriting mode
+                          if (verbTestMode === "handwriting") {
+                            if (!verbHandwritingRevealed) {
+                              return (
+                                <td key={col}>
+                                  <span className="dict-verb-hidden-slot">
+                                    紙筆默寫
+                                  </span>
+                                </td>
+                              );
+                            }
                             return (
                               <td key={col}>
                                 <button
                                   type="button"
-                                  className="dict-verb-cell-btn"
+                                  className="dict-verb-cell-btn dict-verb-cell-btn--revealed"
                                   onClick={() => speech.speak(expected)}
                                 >
-                                  <span>{expected || "—"}</span>
+                                  <span>{expected}</span>
                                   <Volume2
                                     size={12}
                                     strokeWidth={2}
@@ -647,12 +871,22 @@ export function DictationSession({
                             );
                           }
 
+                          // Typing mode
+                          const key = `${item.id}:${col}`;
+                          const val = verbAnswers[key] ?? "";
+                          const isCellRight =
+                            normalizeDictationAnswer(val) ===
+                            normalizeDictationAnswer(expected);
+
                           return (
                             <td key={col}>
                               <input
                                 type="text"
                                 value={val}
                                 disabled={verbGraded}
+                                autoComplete="off"
+                                autoCorrect="off"
+                                spellCheck={false}
                                 onChange={(e) =>
                                   setVerbAnswers((prev) => ({
                                     ...prev,
@@ -678,6 +912,38 @@ export function DictationSession({
                         },
                       )}
                       <td className="dict-verb-meaning">{item.meaningZh}</td>
+                      {verbTestMode === "handwriting" &&
+                      verbHandwritingRevealed ? (
+                        <td>
+                          <button
+                            type="button"
+                            disabled={verbGraded}
+                            className={
+                              isSelfWrong
+                                ? "dict-verb-self-btn is-wrong"
+                                : "dict-verb-self-btn is-right"
+                            }
+                            onClick={() =>
+                              setVerbSelfWrongIds((prev) => ({
+                                ...prev,
+                                [item.id]: !prev[item.id],
+                              }))
+                            }
+                          >
+                            {isSelfWrong ? (
+                              <>
+                                <XCircle size={13} strokeWidth={2.2} aria-hidden="true" />
+                                <span>寫錯</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                                <span>寫對</span>
+                              </>
+                            )}
+                          </button>
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
@@ -687,14 +953,34 @@ export function DictationSession({
 
           {!verbGraded ? (
             <div className="dict-revision-cta">
-              <button
-                type="button"
-                className="button-primary"
-                onClick={() => void handleGradeVerbTable()}
-              >
-                <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" />
-                <span>提交並即時批改</span>
-              </button>
+              {verbTestMode === "typing" ? (
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => void handleGradeVerbTable()}
+                >
+                  <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>提交並即時批改</span>
+                </button>
+              ) : !verbHandwritingRevealed ? (
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => setVerbHandwritingRevealed(true)}
+                >
+                  <Eye size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>一鍵展開完整 4 欄答案自核</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => void handleGradeVerbHandwriting()}
+                >
+                  <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" />
+                  <span>完成自核並結算星級</span>
+                </button>
+              )}
             </div>
           ) : null}
         </div>
@@ -732,51 +1018,68 @@ export function DictationSession({
             </div>
 
             <div className="dict-results-list">
-              {results.map((res, idx) => (
-                <div
-                  key={`${res.item.id}-${idx}`}
-                  className={
-                    res.isCorrect
-                      ? "dict-result-row is-correct"
-                      : "dict-result-row is-wrong"
-                  }
-                >
-                  <div className="dict-result-icon">
-                    {res.isCorrect ? (
-                      <CheckCircle2 size={18} strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <XCircle size={18} strokeWidth={2} aria-hidden="true" />
-                    )}
-                  </div>
-                  <div className="dict-result-body">
-                    <div className="dict-result-expected">
-                      <strong>{res.expectedAnswer}</strong>
-                      <button
-                        type="button"
-                        className="dict-inline-speak"
-                        onClick={() =>
-                          speech.speak(res.expectedAnswer, {
-                            isSentence: res.item.itemType === "sentence",
-                          })
-                        }
-                        aria-label="朗讀正確答案"
-                      >
-                        <Volume2 size={13} strokeWidth={2} aria-hidden="true" />
-                      </button>
+              {results.map((res, idx) => {
+                const isGrammarItem = res.item.itemType === "grammar";
+                const speakText =
+                  isGrammarItem && res.item.exampleSentence
+                    ? res.item.exampleSentence
+                    : res.expectedAnswer;
+                return (
+                  <div
+                    key={`${res.item.id}-${idx}`}
+                    className={
+                      res.isCorrect
+                        ? "dict-result-row is-correct"
+                        : "dict-result-row is-wrong"
+                    }
+                  >
+                    <div className="dict-result-icon">
+                      {res.isCorrect ? (
+                        <CheckCircle2 size={18} strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <XCircle size={18} strokeWidth={2} aria-hidden="true" />
+                      )}
                     </div>
-                    {res.item.meaningZh ? (
-                      <span className="dict-result-meaning">
-                        {res.item.meaningZh}
-                      </span>
-                    ) : null}
-                    {!res.isCorrect ? (
-                      <span className="dict-result-user">
-                        你的作答：{res.userAnswer}
-                      </span>
-                    ) : null}
+                    <div className="dict-result-body">
+                      <div className="dict-result-expected">
+                        <strong>
+                          {isGrammarItem && res.item.exampleSentence
+                            ? renderGrammarHighlightedSentence(
+                                res.item.exampleSentence,
+                                res.expectedAnswer,
+                              )
+                            : res.expectedAnswer}
+                        </strong>
+                        <button
+                          type="button"
+                          className="dict-inline-speak"
+                          onClick={() =>
+                            speech.speak(speakText, {
+                              isSentence:
+                                res.item.itemType === "sentence" ||
+                                isGrammarItem,
+                            })
+                          }
+                          aria-label="朗讀正確答案"
+                        >
+                          <Volume2 size={13} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
+                      {res.item.meaningZh ? (
+                        <span className="dict-result-meaning">
+                          {res.item.meaningZh}
+                        </span>
+                      ) : null}
+                      {!res.isCorrect ? (
+                        <span className="dict-result-user">
+                          你的作答：{res.userAnswer}
+                          {isGrammarItem ? `（正確答案：${res.expectedAnswer}）` : ""}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <div className="dict-summary-actions">
@@ -878,27 +1181,54 @@ export function DictationSession({
             ) : null}
 
             <div className="dict-audio-prompt-box">
-              <button
-                type="button"
-                className="dict-big-play-btn"
-                onClick={speakCurrent}
-              >
-                <Volume2 size={24} strokeWidth={2} aria-hidden="true" />
-                <span>點擊播音聽題</span>
-              </button>
+              {currentItem.itemType === "grammar" ? (
+                <>
+                  <span className="dict-grammar-kicker">句型填空測驗</span>
+                  <p className="dict-grammar-blank-sentence">
+                    {getGrammarBlankSentence(currentItem)}
+                  </p>
+                  {currentItem.meaningZh ? (
+                    <p className="dict-test-hint">
+                      <Lightbulb size={13} strokeWidth={2} aria-hidden="true" />
+                      <span>文法與語意提示：{currentItem.meaningZh}</span>
+                    </p>
+                  ) : null}
+                  {currentItem.exampleSentence ? (
+                    <button
+                      type="button"
+                      className="speech-btn"
+                      onClick={speakCurrent}
+                    >
+                      <Volume2 size={15} strokeWidth={2} aria-hidden="true" />
+                      <span>朗讀完整例句（語音提示）</span>
+                    </button>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="dict-big-play-btn"
+                    onClick={speakCurrent}
+                  >
+                    <Volume2 size={24} strokeWidth={2} aria-hidden="true" />
+                    <span>點擊播音聽題</span>
+                  </button>
 
-              {currentItem.meaningZh ? (
-                <p className="dict-test-hint">
-                  <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
-                  <span>中文提示：{currentItem.meaningZh}</span>
-                </p>
-              ) : null}
+                  {currentItem.meaningZh ? (
+                    <p className="dict-test-hint">
+                      <Sparkles size={13} strokeWidth={2} aria-hidden="true" />
+                      <span>中文提示：{currentItem.meaningZh}</span>
+                    </p>
+                  ) : null}
 
-              {currentItem.basicWord ? (
-                <p className="dict-test-hint">
-                  普通字對照：<strong>{currentItem.basicWord}</strong> ➔ 請拼寫升級字
-                </p>
-              ) : null}
+                  {currentItem.basicWord ? (
+                    <p className="dict-test-hint">
+                      普通字對照：<strong>{currentItem.basicWord}</strong> ➔ 請拼寫升級字
+                    </p>
+                  ) : null}
+                </>
+              )}
             </div>
 
             {testInputMode === "typing" ? (
@@ -914,9 +1244,11 @@ export function DictationSession({
                     }
                   }}
                   placeholder={
-                    currentItem.itemType === "sentence"
-                      ? "聽音輸入完整英文句子，按 Enter 提交…"
-                      : "聽音輸入英文串法，按 Enter 提交…"
+                    currentItem.itemType === "grammar"
+                      ? "填入橫線位置的正確文法字詞，按 Enter 提交…"
+                      : currentItem.itemType === "sentence"
+                        ? "聽音輸入完整英文句子，按 Enter 提交…"
+                        : "聽音輸入英文串法，按 Enter 提交…"
                   }
                   autoComplete="off"
                   autoCorrect="off"
@@ -950,6 +1282,15 @@ export function DictationSession({
                   <div className="dict-revealed-answer">
                     <span className="dict-revealed-label">正確答案</span>
                     <p className="dict-revealed-text">{currentItem.prompt}</p>
+                    {currentItem.itemType === "grammar" &&
+                    currentItem.exampleSentence ? (
+                      <p className="dict-revealed-sentence">
+                        {renderGrammarHighlightedSentence(
+                          currentItem.exampleSentence,
+                          currentItem.prompt,
+                        )}
+                      </p>
+                    ) : null}
                     <div className="dict-self-grade-actions">
                       <button
                         type="button"

@@ -12750,6 +12750,178 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   line-height: 1.65;
 }
 
+/* Inline Level 1 / 2 / 3 switcher inside grouped deck cards */
+.dict-group-level-tabs {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f3f7f2;
+  border: 1px solid rgb(45 90 39 / 11%);
+  align-self: flex-start;
+}
+
+.dict-group-level-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.dict-group-level-tab:hover {
+  color: var(--forest);
+  background: rgb(255 255 255 / 70%);
+}
+
+.dict-group-level-tab.is-active {
+  background: #ffffff;
+  border-color: rgb(45 90 39 / 18%);
+  color: var(--forest);
+  box-shadow: 0 2px 6px rgb(31 58 29 / 8%);
+}
+
+.dict-tab-star-badge {
+  color: #d97706;
+  font-size: 11px;
+  font-weight: 780;
+}
+
+.dict-tab-free-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #2f7d32;
+}
+
+/* Grammar fill-in-the-blank Revision & Test */
+.dict-grammar-answer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fdf3eb;
+  border: 1px solid rgb(196 106 36 / 24%);
+  color: #8f3f13;
+  font-size: 12px;
+  font-weight: 640;
+}
+
+.dict-grammar-sentence-rev {
+  margin: 2px 0 4px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 620;
+  line-height: 1.65;
+}
+
+.dict-grammar-highlight {
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: #fde8d3;
+  color: #8a370e;
+  font-weight: 800;
+}
+
+.dict-grammar-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #fdf3eb;
+  color: #8f3f13;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+}
+
+.dict-grammar-blank-sentence {
+  margin: 4px 0;
+  color: var(--ink);
+  font-size: clamp(18px, 2.4vw, 23px);
+  font-weight: 720;
+  line-height: 1.6;
+  text-align: center;
+  max-width: 620px;
+}
+
+.dict-revealed-sentence {
+  margin: 4px 0 8px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* Verb Table strict Base-only test header & handwriting self-check */
+.dict-verb-test-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dict-verb-hidden-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 84px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgb(45 90 39 / 22%);
+  background: #f8faf8;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dict-verb-cell-btn--revealed {
+  background: #f4faf5;
+  border-color: rgb(45 90 39 / 18%);
+}
+
+.dict-verb-self-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms ease;
+}
+
+.dict-verb-self-btn.is-right {
+  background: #eaf6ed;
+  border-color: rgb(45 90 39 / 24%);
+  color: #1f5126;
+}
+
+.dict-verb-self-btn.is-wrong {
+  background: #fff2f1;
+  border-color: rgb(201 59 50 / 28%);
+  color: #a92720;
+}
+
+.dict-verb-row-wrong td {
+  background: #fff9f8;
+}
+
 
 
 

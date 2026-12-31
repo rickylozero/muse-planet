@@ -102,6 +102,8 @@ function mapDeckRow(raw: unknown): LearningDeck | null {
     readPunctuation: row.read_punctuation !== false,
     ruleTag: cleanNullableStr(row.rule_tag),
     ruleTip: cleanNullableStr(row.rule_tip),
+    groupKey: cleanNullableStr(row.group_key),
+    groupTitle: cleanNullableStr(row.group_title),
     sortOrder: typeof row.sort_order === "number" ? row.sort_order : 0,
     createdAt: cleanStr(row.created_at),
     items,
@@ -116,7 +118,7 @@ async function fetchPlatformDecksUncached(): Promise<LearningDeck[]> {
     const { data, error } = await supabase
       .from("learning_decks")
       .select(
-        "id,owner_id,source_type,category,level,title,description,is_free_preview,read_punctuation,rule_tag,rule_tip,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
+        "id,owner_id,source_type,category,level,title,description,is_free_preview,read_punctuation,rule_tag,rule_tip,group_key,group_title,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
       )
       .eq("source_type", "platform")
       .order("sort_order", { ascending: true });
@@ -137,7 +139,7 @@ async function fetchPlatformDecksUncached(): Promise<LearningDeck[]> {
 
 const getCachedPlatformDecks = unstable_cache(
   fetchPlatformDecksUncached,
-  ["muse-planet-platform-learning-decks-v3"],
+  ["muse-planet-platform-learning-decks-v4"],
   { revalidate: 1800 },
 );
 

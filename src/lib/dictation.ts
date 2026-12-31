@@ -5,20 +5,14 @@ export type DeckCategory =
   | "writing_upgrade"
   | "spelling_traps"
   | "interview"
+  | "grammar_usage"
   | "custom_vocab"
   | "custom_sentence"
   | "custom_verb";
 
-export type DeckLevel =
-  | "P1-P2"
-  | "P2-P3"
-  | "P3-P4"
-  | "P4-P6"
-  | "P5-P6"
-  | "S1"
-  | "ALL";
+export type DeckLevel = "Level 1" | "Level 2" | "Level 3" | "ALL";
 
-export type LearningItemType = "vocab" | "sentence" | "verb";
+export type LearningItemType = "vocab" | "sentence" | "verb" | "grammar";
 
 export type LearningItem = {
   id: string;
@@ -46,6 +40,8 @@ export type LearningDeck = {
   readPunctuation: boolean;
   ruleTag: string | null;
   ruleTip: string | null;
+  groupKey: string | null;
+  groupTitle: string | null;
   sortOrder: number;
   createdAt: string;
   items: LearningItem[];
@@ -179,49 +175,50 @@ export function computeNextStreak(
   return 1;
 }
 
-export const GRADE_FILTER_OPTIONS: ReadonlyArray<{
-  key: "all" | "P1-P2" | "P3-P4" | "P5-P6";
+export type LevelFilterKey = "all" | "Level 1" | "Level 2" | "Level 3";
+
+export const LEVEL_FILTER_OPTIONS: ReadonlyArray<{
+  key: LevelFilterKey;
   label: string;
 }> = [
-  { key: "all", label: "全部年級" },
-  { key: "P1-P2", label: "小一至小二 (P1–P2)" },
-  { key: "P3-P4", label: "小三至小四 (P3–P4)" },
-  { key: "P5-P6", label: "小五至小六 / 升中 (P5–P6)" },
+  { key: "all", label: "全部等級" },
+  { key: "Level 1", label: "Level 1（基礎）" },
+  { key: "Level 2", label: "Level 2（進階）" },
+  { key: "Level 3", label: "Level 3（高階）" },
 ];
 
-export function matchesGradeFilter(
+export function matchesLevelFilter(
   deckLevel: DeckLevel,
-  filterKey: "all" | "P1-P2" | "P3-P4" | "P5-P6",
+  filterKey: LevelFilterKey,
 ): boolean {
   if (filterKey === "all") return true;
-  if (filterKey === "P1-P2") {
-    return deckLevel === "P1-P2" || deckLevel === "P2-P3";
-  }
-  if (filterKey === "P3-P4") {
-    return deckLevel === "P3-P4";
-  }
-  return deckLevel === "P5-P6" || deckLevel === "P4-P6" || deckLevel === "S1";
+  return deckLevel === filterKey;
 }
 
 export const PLATFORM_CATEGORIES: ReadonlyArray<{
-  key: "verb_table" | "writing_upgrade" | "spelling_traps" | "interview";
+  key:
+    | "verb_table"
+    | "writing_upgrade"
+    | "spelling_traps"
+    | "interview"
+    | "grammar_usage";
   title: string;
   shortTitle: string;
   subtitle: string;
-  badgeTone: "sage" | "apricot" | "ocean" | "indigo";
+  badgeTone: "sage" | "apricot" | "ocean" | "indigo" | "terracotta";
 }> = [
   {
     key: "verb_table",
-    title: "呈分試必考 Verb Table",
+    title: "核心 Verb Table 規律特訓",
     shortTitle: "Verb Table",
-    subtitle: "按 6 大規律分級掌握不規則動詞原式／過去式／過去分詞／進行式及 Phrasal Verbs",
+    subtitle: "按 6 大變化規律及高頻 Phrasal Verbs 分級，全欄默寫原式／過去式／過去分詞／進行式",
     badgeTone: "sage",
   },
   {
     key: "writing_upgrade",
     title: "作文「普通字 ➔ 搶分字」升級庫",
     shortTitle: "作文升級庫",
-    subtitle: "由初小至呈分試分級替換普通字，附完整萬能例句即時提升寫作分數",
+    subtitle: "Level 1–3 階梯式替換普通字，附萬能例句即時提升英文寫作分數",
     badgeTone: "apricot",
   },
   {
@@ -233,21 +230,32 @@ export const PLATFORM_CATEGORIES: ReadonlyArray<{
   },
   {
     key: "interview",
-    title: "升小／升中面試高頻詞句",
+    title: "升學面試高頻詞句",
     shortTitle: "面試高頻句",
-    subtitle: "升小自我介紹至名校 AI／環保思辨金句，配合語音跟讀與句子默書特訓",
+    subtitle: "由自我介紹至環保／AI 思辨金句，配合語音跟讀與句子默書特訓",
     badgeTone: "indigo",
+  },
+  {
+    key: "grammar_usage",
+    title: "文法與介詞／易混詞應用",
+    shortTitle: "文法與介詞",
+    subtitle: "涵蓋冠詞、指示詞、易混詞與高頻介詞，句型填空溫習及整句語音朗讀",
+    badgeTone: "terracotta",
   },
 ];
 
 export const DECK_LEVEL_LABELS: Record<DeckLevel, string> = {
-  "P1-P2": "小一至小二 (P1–P2)",
-  "P2-P3": "小二至小三 (P2–P3)",
-  "P3-P4": "小三至小四 (P3–P4)",
-  "P4-P6": "小四至小六 (P4–P6)",
-  "P5-P6": "小五至小六 (P5–P6)",
-  S1: "升中／中一 (S1)",
-  ALL: "全階段適用",
+  "Level 1": "Level 1（基礎）",
+  "Level 2": "Level 2（進階）",
+  "Level 3": "Level 3（高階）",
+  ALL: "綜合等級",
+};
+
+export const DECK_LEVEL_SHORT_LABELS: Record<DeckLevel, string> = {
+  "Level 1": "Level 1 基礎",
+  "Level 2": "Level 2 進階",
+  "Level 3": "Level 3 高階",
+  ALL: "綜合",
 };
 
 export const SPEECH_RATES: ReadonlyArray<{
@@ -306,6 +314,8 @@ export function getCustomCategoryLabel(category: DeckCategory): string {
       return "串字陷阱";
     case "interview":
       return "面試詞句";
+    case "grammar_usage":
+      return "文法與介詞";
     default:
       return "默書清單";
   }

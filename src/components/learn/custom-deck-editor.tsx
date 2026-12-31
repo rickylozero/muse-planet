@@ -66,7 +66,7 @@ export function CustomDeckEditor({
       ? initialCategory
       : "custom_vocab",
   );
-  const [level, setLevel] = useState<DeckLevel>(editingDeck?.level ?? "P3-P4");
+  const [level, setLevel] = useState<DeckLevel>(editingDeck?.level ?? "Level 1");
   const [readPunctuation, setReadPunctuation] = useState<boolean>(
     editingDeck?.readPunctuation ?? true,
   );
@@ -230,6 +230,8 @@ export function CustomDeckEditor({
         readPunctuation,
         ruleTag: null,
         ruleTip: null,
+        groupKey: null,
+        groupTitle: null,
         sortOrder: 0,
         createdAt: editingDeck?.createdAt ?? new Date().toISOString(),
         items: (insertedItems ?? []).map((it) => ({
@@ -337,7 +339,7 @@ export function CustomDeckEditor({
             </label>
 
             <label className="dict-field">
-              <span>適用年級</span>
+              <span>難度等級</span>
               <select
                 value={level}
                 onChange={(e) => setLevel(e.target.value as DeckLevel)}
