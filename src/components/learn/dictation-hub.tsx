@@ -61,7 +61,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
         supabase
           .from("learning_decks")
           .select(
-            "id,owner_id,source_type,category,level,title,description,is_free_preview,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
+            "id,owner_id,source_type,category,level,title,description,is_free_preview,read_punctuation,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
           )
           .eq("owner_id", userId)
           .eq("source_type", "custom")
@@ -106,6 +106,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
             title: d.title as string,
             description: (d.description as string) ?? "",
             isFreePreview: Boolean(d.is_free_preview),
+            readPunctuation: d.read_punctuation !== false,
             sortOrder: typeof d.sort_order === "number" ? d.sort_order : 0,
             createdAt: (d.created_at as string) ?? "",
             items,
@@ -221,6 +222,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
       description:
         "集中重練過往答錯的生字、動詞或面試句子；答對後會自動從錯題本移除。",
       isFreePreview: false,
+      readPunctuation: true,
       sortOrder: 0,
       createdAt: new Date().toISOString(),
       items: mistakes.map((m) => m.item),

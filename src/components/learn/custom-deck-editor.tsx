@@ -67,6 +67,9 @@ export function CustomDeckEditor({
       : "custom_vocab",
   );
   const [level, setLevel] = useState<DeckLevel>(editingDeck?.level ?? "P3-P4");
+  const [readPunctuation, setReadPunctuation] = useState<boolean>(
+    editingDeck?.readPunctuation ?? true,
+  );
   const [inputMode, setInputMode] = useState<"table" | "paste">("table");
   const [pasteText, setPasteText] = useState("");
   const [rows, setRows] = useState<DraftRow[]>(() => {
@@ -162,6 +165,7 @@ export function CustomDeckEditor({
             description: description.trim(),
             category,
             level,
+            read_punctuation: readPunctuation,
           })
           .eq("id", editingDeck.id)
           .eq("owner_id", userId);
@@ -183,6 +187,7 @@ export function CustomDeckEditor({
             title: trimmedTitle,
             description: description.trim(),
             is_free_preview: false,
+            read_punctuation: readPunctuation,
           })
           .select("id,created_at")
           .single();
@@ -222,6 +227,7 @@ export function CustomDeckEditor({
         title: trimmedTitle,
         description: description.trim(),
         isFreePreview: false,
+        readPunctuation,
         sortOrder: 0,
         createdAt: editingDeck?.createdAt ?? new Date().toISOString(),
         items: (insertedItems ?? []).map((it) => ({
@@ -353,6 +359,24 @@ export function CustomDeckEditor({
                 className="dict-input"
               />
             </label>
+
+            {category === "custom_sentence" ? (
+              <label className="dict-punct-option dict-field--wide">
+                <input
+                  type="checkbox"
+                  checked={readPunctuation}
+                  onChange={(e) => setReadPunctuation(e.target.checked)}
+                />
+                <span>
+                  <strong>
+                    默書時讀出標點符號（Comma / Full stop / Question mark）
+                  </strong>
+                  <small>
+                    開啟後朗讀句子時會自動讀出逗號、句號、問號與感嘆號，模擬香港學校英文句子默書，亦可於播放器隨時切換。
+                  </small>
+                </span>
+              </label>
+            ) : null}
           </div>
 
           {/* Input Mode Switcher */}

@@ -20,6 +20,7 @@ import {
   useDictationSpeech,
 } from "@/components/learn/speech-controls";
 import {
+  DECK_LEVEL_LABELS,
   normalizeDictationAnswer,
   type LearningDeck,
   type LearningItem,
@@ -77,7 +78,7 @@ export function DictationSession({
   onExit,
   onCompleteMistakes,
 }: DictationSessionProps) {
-  const speech = useDictationSpeech();
+  const speech = useDictationSpeech(deck.readPunctuation);
   const [mode, setMode] = useState<SessionMode>(initialMode);
   const [currentIndex, setCurrentIndex] = useState(0);
 
@@ -265,7 +266,9 @@ export function DictationSession({
       <header className="dict-session-header">
         <div className="dict-session-badges">
           <span className="school-badge school-badge--sage">
-            {isMistakeReview ? "錯題重溫本" : deck.level}
+            {isMistakeReview
+              ? "錯題重溫本"
+              : (DECK_LEVEL_LABELS[deck.level] ?? deck.level)}
           </span>
           <span className="school-badge school-badge--apricot">
             共 {items.length} 題

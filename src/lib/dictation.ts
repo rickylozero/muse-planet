@@ -9,7 +9,14 @@ export type DeckCategory =
   | "custom_sentence"
   | "custom_verb";
 
-export type DeckLevel = "P1-P2" | "P3-P4" | "P5-P6" | "S1" | "ALL";
+export type DeckLevel =
+  | "P1-P2"
+  | "P2-P3"
+  | "P3-P4"
+  | "P4-P6"
+  | "P5-P6"
+  | "S1"
+  | "ALL";
 
 export type LearningItemType = "vocab" | "sentence" | "verb";
 
@@ -36,6 +43,7 @@ export type LearningDeck = {
   title: string;
   description: string;
   isFreePreview: boolean;
+  readPunctuation: boolean;
   sortOrder: number;
   createdAt: string;
   items: LearningItem[];
@@ -89,7 +97,9 @@ export const PLATFORM_CATEGORIES: ReadonlyArray<{
 
 export const DECK_LEVEL_LABELS: Record<DeckLevel, string> = {
   "P1-P2": "小一至小二",
+  "P2-P3": "小二至小三",
   "P3-P4": "小三至小四",
+  "P4-P6": "小四至小六",
   "P5-P6": "小五至小六",
   S1: "升中／中一",
   ALL: "全階段適用",
@@ -126,11 +136,11 @@ export function normalizeDictationAnswer(input: string): string {
 export function expandPunctuationForSpeech(text: string): string {
   return text
     .replace(/,/g, ", comma, ")
-    .replace(/\./g, ". full stop. ")
-    .replace(/\?/g, "? question mark. ")
-    .replace(/!/g, "! exclamation mark. ")
-    .replace(/;/g, "; semicolon, ")
-    .replace(/:/g, ": colon, ")
+    .replace(/\./g, ", full stop. ")
+    .replace(/\?/g, ", question mark. ")
+    .replace(/!/g, ", exclamation mark. ")
+    .replace(/;/g, ", semicolon, ")
+    .replace(/:/g, ", colon, ")
     .replace(/\s+/g, " ")
     .trim();
 }

@@ -12391,6 +12391,55 @@ a.dashboard-kpi-card:hover .dashboard-kpi-arrow {
   margin: 0 auto;
 }
 
+.speech-btn--sample {
+  border-color: rgb(184 115 51 / 32%);
+  background: #fdf6ec;
+  color: #8f4615;
+}
+
+.speech-btn--sample:hover:not(:disabled) {
+  border-color: #b87333;
+  background: #f9ebd6;
+}
+
+.dict-punct-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgb(45 90 39 / 18%);
+  background: #f4faf5;
+  cursor: pointer;
+}
+
+.dict-punct-option input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--forest);
+  flex: 0 0 auto;
+}
+
+.dict-punct-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dict-punct-option strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 720;
+}
+
+.dict-punct-option small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+
 
 
 
