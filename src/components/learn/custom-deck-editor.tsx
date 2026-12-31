@@ -228,6 +228,8 @@ export function CustomDeckEditor({
         description: description.trim(),
         isFreePreview: false,
         readPunctuation,
+        ruleTag: null,
+        ruleTip: null,
         sortOrder: 0,
         createdAt: editingDeck?.createdAt ?? new Date().toISOString(),
         items: (insertedItems ?? []).map((it) => ({

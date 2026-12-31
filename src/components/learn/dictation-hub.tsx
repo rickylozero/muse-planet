@@ -3,29 +3,43 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  Award,
   BookOpen,
   Camera,
   Edit3,
+  Flame,
+  GraduationCap,
   Headphones,
+  Lightbulb,
   Lock,
   PenLine,
   Plus,
   RotateCcw,
   Sparkles,
+  Star,
   Trash2,
+  Trophy,
+  X,
 } from "lucide-react";
 import { CustomDeckEditor } from "@/components/learn/custom-deck-editor";
 import {
   DictationSession,
+  type SessionCompletionPayload,
   type SessionMode,
 } from "@/components/learn/dictation-session";
 import { useMember } from "@/components/member/member-provider";
 import {
   DECK_LEVEL_LABELS,
+  GRADE_FILTER_OPTIONS,
   PLATFORM_CATEGORIES,
+  computeLevelInfo,
+  computeNextStreak,
   getCustomCategoryLabel,
+  matchesGradeFilter,
   type LearningDeck,
   type LearningItem,
+  type UserDeckProgress,
+  type UserLearningStats,
   type UserMistakeEntry,
 } from "@/lib/dictation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -34,13 +48,67 @@ type DictationHubProps = {
   initialPlatformDecks: LearningDeck[];
 };
 
+const DEFAULT_STATS: UserLearningStats = {
+  xp: 0,
+  level: 1,
+  currentStreak: 0,
+  lastPracticedAt: null,
+};
+
+function CardStarProgress({
+  progress,
+}: {
+  progress?: UserDeckProgress;
+}) {
+  const stars = progress?.stars ?? 0;
+  return (
+    <div
+      className="dict-card-stars"
+      title={
+        progress
+          ? `最佳成績 ${progress.bestScore}%（已練習 ${progress.attempts} 次）`
+          : "尚未挑戰"
+      }
+    >
+      <span className="dict-stars-row" aria-label={`星級 ${stars} / 3`}>
+        {[1, 2, 3].map((n) => (
+          <Star
+            key={n}
+            size={14}
+            strokeWidth={1.9}
+            className={n <= stars ? "dict-star is-filled" : "dict-star"}
+            fill={n <= stars ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
+        ))}
+      </span>
+      {progress ? (
+        <span className="dict-card-best-score">{progress.bestScore}%</span>
+      ) : null}
+    </div>
+  );
+}
+
 export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
   const { user, openAuthModal } = useMember();
   const [activeTab, setActiveTab] = useState<"platform" | "custom">("platform");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [selectedGrade, setSelectedGrade] = useState<
+    "all" | "P1-P2" | "P3-P4" | "P5-P6"
+  >("all");
   const [rawCustomDecks, setCustomDecks] = useState<LearningDeck[]>([]);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [rawMistakes, setMistakes] = useState<UserMistakeEntry[]>([]);
+  const [rawProgressMap, setProgressMap] = useState<
+    Record<string, UserDeckProgress>
+  >({});
+  const [rawStats, setStats] = useState<UserLearningStats>(DEFAULT_STATS);
+  const [levelUpModal, setLevelUpModal] = useState<{
+    newLevel: number;
+    newTitle: string;
+    totalXp: number;
+  } | null>(null);
+
   const [editorState, setEditorState] = useState<{
     open: boolean;
     editingDeck: LearningDeck | null;
@@ -57,11 +125,11 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
     if (!supabase) return;
 
     try {
-      const [customRes, mistakesRes] = await Promise.all([
+      const [customRes, mistakesRes, progressRes, statsRes] = await Promise.all([
         supabase
           .from("learning_decks")
           .select(
-            "id,owner_id,source_type,category,level,title,description,is_free_preview,read_punctuation,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
+            "id,owner_id,source_type,category,level,title,description,is_free_preview,read_punctuation,rule_tag,rule_tip,sort_order,created_at,learning_items(id,deck_id,item_type,prompt,basic_word,meaning_zh,example_sentence,verb_past,verb_pp,verb_ing,sort_order)",
           )
           .eq("owner_id", userId)
           .eq("source_type", "custom")
@@ -74,6 +142,15 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           .eq("user_id", userId)
           .order("last_wrong_at", { ascending: false })
           .limit(60),
+        supabase
+          .from("user_deck_progress")
+          .select("deck_id,best_score,stars,attempts,updated_at")
+          .eq("user_id", userId),
+        supabase
+          .from("user_learning_stats")
+          .select("xp,level,current_streak,last_practiced_at")
+          .eq("user_id", userId)
+          .maybeSingle(),
       ]);
 
       if (customRes.data) {
@@ -107,6 +184,8 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
             description: (d.description as string) ?? "",
             isFreePreview: Boolean(d.is_free_preview),
             readPunctuation: d.read_punctuation !== false,
+            ruleTag: (d.rule_tag as string | null) ?? null,
+            ruleTip: (d.rule_tip as string | null) ?? null,
             sortOrder: typeof d.sort_order === "number" ? d.sort_order : 0,
             createdAt: (d.created_at as string) ?? "",
             items,
@@ -156,6 +235,30 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
         }
         setMistakes(mappedMistakes);
       }
+
+      if (progressRes.data) {
+        const nextMap: Record<string, UserDeckProgress> = {};
+        for (const row of progressRes.data) {
+          nextMap[String(row.deck_id)] = {
+            deckId: String(row.deck_id),
+            bestScore: Number(row.best_score ?? 0),
+            stars: Number(row.stars ?? 0),
+            attempts: Number(row.attempts ?? 1),
+            updatedAt: String(row.updated_at ?? ""),
+          };
+        }
+        setProgressMap(nextMap);
+      }
+
+      if (statsRes.data) {
+        setStats({
+          xp: Number(statsRes.data.xp ?? 0),
+          level: Number(statsRes.data.level ?? 1),
+          currentStreak: Number(statsRes.data.current_streak ?? 0),
+          lastPracticedAt:
+            (statsRes.data.last_practiced_at as string | null) ?? null,
+        });
+      }
     } catch (err) {
       console.error("[dictation] loadMemberDictationData failed", err);
     } finally {
@@ -179,11 +282,21 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
   const customLoading = Boolean(user) && loadedUserId !== user?.id;
   const customDecks = user ? rawCustomDecks : [];
   const mistakes = user ? rawMistakes : [];
+  const progressMap = useMemo(
+    () => (user ? rawProgressMap : {}),
+    [user, rawProgressMap],
+  );
+  const stats = user ? rawStats : DEFAULT_STATS;
+  const levelInfo = useMemo(() => computeLevelInfo(stats.xp), [stats.xp]);
 
   const filteredPlatformDecks = useMemo(() => {
-    if (selectedCategory === "all") return initialPlatformDecks;
-    return initialPlatformDecks.filter((d) => d.category === selectedCategory);
-  }, [initialPlatformDecks, selectedCategory]);
+    return initialPlatformDecks.filter((d) => {
+      if (selectedCategory !== "all" && d.category !== selectedCategory) {
+        return false;
+      }
+      return matchesGradeFilter(d.level, selectedGrade);
+    });
+  }, [initialPlatformDecks, selectedCategory, selectedGrade]);
 
   const handleOpenDeck = (deck: LearningDeck, mode: SessionMode) => {
     const canAccess =
@@ -192,7 +305,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
     if (!canAccess) {
       openAuthModal(
         "/learn/dictation",
-        `免費登入沐智星球會員，即可解鎖「${deck.title}」及全部官方皇牌單元、自動記錄錯題並建立自訂默書庫。`,
+        `免費登入沐智星球會員，即可解鎖「${deck.title}」及全部 15 個官方分級單元、累積等級星級並建立自訂默書庫。`,
       );
       return;
     }
@@ -223,6 +336,8 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
         "集中重練過往答錯的生字、動詞或面試句子；答對後會自動從錯題本移除。",
       isFreePreview: false,
       readPunctuation: true,
+      ruleTag: null,
+      ruleTip: null,
       sortOrder: 0,
       createdAt: new Date().toISOString(),
       items: mistakes.map((m) => m.item),
@@ -236,20 +351,25 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleCompleteMistakes = async (
-    wrongItemIds: string[],
-    correctItemIds: string[],
-  ) => {
-    if (!user) return;
+  const handleCompleteSession = async ({
+    scorePct,
+    stars,
+    earnedXp,
+    wrongItemIds,
+    correctItemIds,
+  }: SessionCompletionPayload) => {
+    if (!user || !activeSession) return;
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
 
     try {
+      const nowIso = new Date().toISOString();
+
+      // 1. Update user_mistakes
       if (wrongItemIds.length > 0) {
         const existingCounts = new Map(
           mistakes.map((m) => [m.itemId, m.wrongCount]),
         );
-        const nowIso = new Date().toISOString();
         const upsertRows = Array.from(new Set(wrongItemIds)).map((itemId) => ({
           user_id: user.id,
           item_id: itemId,
@@ -262,7 +382,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           .upsert(upsertRows, { onConflict: "user_id,item_id" });
       }
 
-      if (activeSession?.isMistakeReview && correctItemIds.length > 0) {
+      if (activeSession.isMistakeReview && correctItemIds.length > 0) {
         await supabase
           .from("user_mistakes")
           .delete()
@@ -270,9 +390,54 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           .in("item_id", correctItemIds);
       }
 
+      // 2. Update user_deck_progress (skip virtual mistake-review deck)
+      if (!activeSession.isMistakeReview) {
+        const prev = progressMap[activeSession.deck.id];
+        await supabase.from("user_deck_progress").upsert(
+          {
+            user_id: user.id,
+            deck_id: activeSession.deck.id,
+            best_score: Math.max(prev?.bestScore ?? 0, scorePct),
+            stars: Math.max(prev?.stars ?? 0, stars),
+            attempts: (prev?.attempts ?? 0) + 1,
+            updated_at: nowIso,
+          },
+          { onConflict: "user_id,deck_id" },
+        );
+      }
+
+      // 3. Update user_learning_stats & check level-up
+      const prevLevel = computeLevelInfo(stats.xp).level;
+      const nextXp = stats.xp + Math.max(0, earnedXp);
+      const nextLevelInfo = computeLevelInfo(nextXp);
+      const nextStreak = computeNextStreak(
+        stats.currentStreak,
+        stats.lastPracticedAt,
+      );
+
+      await supabase.from("user_learning_stats").upsert(
+        {
+          user_id: user.id,
+          xp: nextXp,
+          level: nextLevelInfo.level,
+          current_streak: nextStreak,
+          last_practiced_at: nowIso,
+          updated_at: nowIso,
+        },
+        { onConflict: "user_id" },
+      );
+
+      if (nextLevelInfo.level > prevLevel) {
+        setLevelUpModal({
+          newLevel: nextLevelInfo.level,
+          newTitle: nextLevelInfo.title,
+          totalXp: nextXp,
+        });
+      }
+
       await loadMemberDictationData(user.id);
     } catch (err) {
-      console.error("[dictation] update user_mistakes failed", err);
+      console.error("[dictation] handleCompleteSession failed", err);
     }
   };
 
@@ -318,8 +483,49 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           initialMode={activeSession.mode}
           isMistakeReview={activeSession.isMistakeReview}
           onExit={() => setActiveSession(null)}
-          onCompleteMistakes={handleCompleteMistakes}
+          onCompleteSession={handleCompleteSession}
         />
+
+        {levelUpModal ? (
+          <div
+            className="auth-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="恭喜升級"
+            onClick={() => setLevelUpModal(null)}
+          >
+            <div
+              className="dict-levelup-dialog"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                className="auth-modal-close"
+                onClick={() => setLevelUpModal(null)}
+                aria-label="關閉祝賀視窗"
+              >
+                <X size={18} strokeWidth={2} aria-hidden="true" />
+              </button>
+              <span className="dict-levelup-icon">
+                <Trophy size={32} strokeWidth={2} aria-hidden="true" />
+              </span>
+              <h2>🎉 恭喜升級！</h2>
+              <p className="dict-levelup-title">
+                Lv.{levelUpModal.newLevel} {levelUpModal.newTitle}
+              </p>
+              <p className="dict-levelup-desc">
+                累積經驗值已達 <strong>{levelUpModal.totalXp} XP</strong>！繼續刷題儲星，向「呈分試王者」邁進！
+              </p>
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => setLevelUpModal(null)}
+              >
+                <span>繼續挑戰</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -337,7 +543,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           </p>
           <h1 className="dict-hero-title">互動英文學習與默書溫習室</h1>
           <p className="dict-hero-desc">
-            免費內置英式 UK／美式 US 語音朗讀與默書語速控制，精選呈分試 Verb Table、作文搶分升級字、串字陷阱及升中面試金句，亦可自建每週學校默書庫。
+            免費內置英式 UK／美式 US 多口音語音朗讀與默書語速控制，精選小一至升中 15 個分級皇牌單元（Verb Table 規律、作文搶分升級字、串字陷阱及面試金句），闖關儲星升級，亦可自建每週學校默書庫。
           </p>
 
           <div className="dict-hero-actions">
@@ -372,20 +578,54 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
           </div>
         </div>
 
-        <div className="dict-hero-highlights" aria-label="功能亮點">
-          <div className="dict-highlight-pill">
-            <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-            <span>4 大香港呈分試／面試皇牌教材</span>
+        {/* Member Gamification Level Bar */}
+        {user ? (
+          <div className="dict-level-bar" aria-label="個人學習等級與經驗值">
+            <div className="dict-level-bar-top">
+              <div className="dict-level-identity">
+                <span className="dict-level-badge">
+                  <Award size={15} strokeWidth={2.1} aria-hidden="true" />
+                  <span>
+                    Lv.{levelInfo.level} {levelInfo.title}
+                  </span>
+                </span>
+                <span className="dict-level-xp">
+                  <strong>{stats.xp}</strong> XP
+                  {levelInfo.nextMinXp !== null
+                    ? ` / ${levelInfo.nextMinXp} XP`
+                    : "（最高等級）"}
+                </span>
+              </div>
+
+              <div className="dict-level-streak">
+                <Flame size={14} strokeWidth={2.2} aria-hidden="true" />
+                <span>連續學習 {stats.currentStreak} 天</span>
+              </div>
+            </div>
+
+            <div className="dict-xp-track" aria-hidden="true">
+              <div
+                className="dict-xp-fill"
+                style={{ width: `${levelInfo.progressPct}%` }}
+              />
+            </div>
           </div>
-          <div className="dict-highlight-pill">
-            <Headphones size={14} strokeWidth={2} aria-hidden="true" />
-            <span>支援 0.6x–1.2x 語速＋讀出標點符號</span>
+        ) : (
+          <div className="dict-hero-highlights" aria-label="功能亮點">
+            <div className="dict-highlight-pill">
+              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+              <span>15 個小一至升中分級皇牌單元</span>
+            </div>
+            <div className="dict-highlight-pill">
+              <Headphones size={14} strokeWidth={2} aria-hidden="true" />
+              <span>支援 0.6x–1.2x 語速＋讀出標點符號</span>
+            </div>
+            <div className="dict-highlight-pill">
+              <Trophy size={14} strokeWidth={2} aria-hidden="true" />
+              <span>免費登入即可累積 XP、星級與升級稱號</span>
+            </div>
           </div>
-          <div className="dict-highlight-pill">
-            <PenLine size={14} strokeWidth={2} aria-hidden="true" />
-            <span>支援直接打字批改或紙筆手寫自核</span>
-          </div>
-        </div>
+        )}
       </header>
 
       {/* Main Tabs: Part A vs Part B */}
@@ -426,32 +666,57 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
       {/* ================================================================= */}
       {activeTab === "platform" ? (
         <section className="dict-section" aria-label="平台官方皇牌教材">
-          <div className="dict-cat-pills" role="group" aria-label="篩選學習專題">
-            <button
-              type="button"
-              className={
-                selectedCategory === "all"
-                  ? "dict-cat-pill is-active"
-                  : "dict-cat-pill"
-              }
-              onClick={() => setSelectedCategory("all")}
-            >
-              全部專題（{initialPlatformDecks.length}）
-            </button>
-            {PLATFORM_CATEGORIES.map((cat) => (
+          {/* Row 1: Category Filter Pills */}
+          <div className="dict-filter-stack">
+            <div className="dict-cat-pills" role="group" aria-label="篩選學習專題">
               <button
-                key={cat.key}
                 type="button"
                 className={
-                  selectedCategory === cat.key
+                  selectedCategory === "all"
                     ? "dict-cat-pill is-active"
                     : "dict-cat-pill"
                 }
-                onClick={() => setSelectedCategory(cat.key)}
+                onClick={() => setSelectedCategory("all")}
               >
-                {cat.shortTitle}
+                全部專題（{initialPlatformDecks.length}）
               </button>
-            ))}
+              {PLATFORM_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  className={
+                    selectedCategory === cat.key
+                      ? "dict-cat-pill is-active"
+                      : "dict-cat-pill"
+                  }
+                  onClick={() => setSelectedCategory(cat.key)}
+                >
+                  {cat.shortTitle}
+                </button>
+              ))}
+            </div>
+
+            {/* Row 2: Grade Filter Pills */}
+            <div className="dict-grade-pills" role="group" aria-label="篩選適用年級">
+              <span className="dict-grade-label">
+                <GraduationCap size={14} strokeWidth={2} aria-hidden="true" />
+                <span>年級：</span>
+              </span>
+              {GRADE_FILTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  className={
+                    selectedGrade === opt.key
+                      ? "dict-grade-pill is-active"
+                      : "dict-grade-pill"
+                  }
+                  onClick={() => setSelectedGrade(opt.key)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="dict-deck-grid">
@@ -460,6 +725,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
                 (c) => c.key === deck.category,
               );
               const isLocked = !deck.isFreePreview && !user;
+              const progress = progressMap[deck.id];
 
               return (
                 <article
@@ -495,10 +761,20 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
                   <h2 className="dict-deck-title">{deck.title}</h2>
                   <p className="dict-deck-desc">{deck.description}</p>
 
+                  {deck.ruleTip ? (
+                    <p className="dict-card-rule-tip">
+                      <Lightbulb size={13} strokeWidth={2} aria-hidden="true" />
+                      <span>{deck.ruleTip}</span>
+                    </p>
+                  ) : null}
+
                   <div className="dict-deck-footer">
-                    <span className="dict-deck-count">
-                      共 {deck.items.length} 題
-                    </span>
+                    <div className="dict-deck-meta-left">
+                      <span className="dict-deck-count">
+                        共 {deck.items.length} 題
+                      </span>
+                      {user ? <CardStarProgress progress={progress} /> : null}
+                    </div>
 
                     <div className="dict-deck-actions">
                       <button
@@ -535,7 +811,7 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
             <div>
               <h2>我的自訂默書庫</h2>
               <p>
-                輸入學校每週默書詞語、句子或 Verb Table，隨時讓系統幫您讀音溫習及批改。
+                輸入學校每週默書詞語、句子或 Verb Table，隨時讓系統幫您讀音溫習、批改並累積星級 XP。
               </p>
             </div>
             <div className="dict-custom-bar-actions">
@@ -637,9 +913,12 @@ export function DictationHub({ initialPlatformDecks }: DictationHubProps) {
                   ) : null}
 
                   <div className="dict-deck-footer">
-                    <span className="dict-deck-count">
-                      共 {deck.items.length} 題
-                    </span>
+                    <div className="dict-deck-meta-left">
+                      <span className="dict-deck-count">
+                        共 {deck.items.length} 題
+                      </span>
+                      <CardStarProgress progress={progressMap[deck.id]} />
+                    </div>
                     <div className="dict-deck-actions">
                       <button
                         type="button"

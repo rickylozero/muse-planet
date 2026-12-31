@@ -44,9 +44,26 @@ export type LearningDeck = {
   description: string;
   isFreePreview: boolean;
   readPunctuation: boolean;
+  ruleTag: string | null;
+  ruleTip: string | null;
   sortOrder: number;
   createdAt: string;
   items: LearningItem[];
+};
+
+export type UserDeckProgress = {
+  deckId: string;
+  bestScore: number;
+  stars: number;
+  attempts: number;
+  updatedAt: string;
+};
+
+export type UserLearningStats = {
+  xp: number;
+  level: number;
+  currentStreak: number;
+  lastPracticedAt: string | null;
 };
 
 export type UserMistakeEntry = {
@@ -57,6 +74,134 @@ export type UserMistakeEntry = {
   item: LearningItem;
   deckTitle: string;
 };
+
+export const LEARNING_LEVELS: ReadonlyArray<{
+  level: number;
+  title: string;
+  minXp: number;
+}> = [
+  { level: 1, title: "語言萌芽", minXp: 0 },
+  { level: 2, title: "詞彙小將", minXp: 200 },
+  { level: 3, title: "動詞達人", minXp: 500 },
+  { level: 4, title: "串字獵人", minXp: 900 },
+  { level: 5, title: "呈分試王者", minXp: 1500 },
+];
+
+export function computeLevelInfo(xp: number): {
+  level: number;
+  title: string;
+  currentMinXp: number;
+  nextMinXp: number | null;
+  progressPct: number;
+  isMaxLevel: boolean;
+} {
+  const safeXp = Math.max(0, Math.floor(xp));
+  let current = LEARNING_LEVELS[0];
+  let next: (typeof LEARNING_LEVELS)[number] | null = LEARNING_LEVELS[1] ?? null;
+
+  for (let i = 0; i < LEARNING_LEVELS.length; i += 1) {
+    if (safeXp >= LEARNING_LEVELS[i].minXp) {
+      current = LEARNING_LEVELS[i];
+      next = LEARNING_LEVELS[i + 1] ?? null;
+    }
+  }
+
+  if (!next) {
+    return {
+      level: current.level,
+      title: current.title,
+      currentMinXp: current.minXp,
+      nextMinXp: null,
+      progressPct: 100,
+      isMaxLevel: true,
+    };
+  }
+
+  const span = Math.max(1, next.minXp - current.minXp);
+  const progressPct = Math.min(
+    100,
+    Math.max(0, Math.round(((safeXp - current.minXp) / span) * 100)),
+  );
+
+  return {
+    level: current.level,
+    title: current.title,
+    currentMinXp: current.minXp,
+    nextMinXp: next.minXp,
+    progressPct,
+    isMaxLevel: false,
+  };
+}
+
+export function computeStarsFromScore(scorePct: number): number {
+  if (scorePct >= 100) return 3;
+  if (scorePct >= 80) return 2;
+  if (scorePct >= 60) return 1;
+  return 0;
+}
+
+function getHkDateString(date: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
+export function computeNextStreak(
+  currentStreak: number,
+  lastPracticedAt: string | null,
+): number {
+  const now = new Date();
+  const todayStr = getHkDateString(now);
+
+  if (!lastPracticedAt) {
+    return 1;
+  }
+
+  const lastDate = new Date(lastPracticedAt);
+  if (Number.isNaN(lastDate.getTime())) {
+    return Math.max(1, currentStreak);
+  }
+
+  const lastStr = getHkDateString(lastDate);
+  if (lastStr === todayStr) {
+    return Math.max(1, currentStreak);
+  }
+
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const yesterdayStr = getHkDateString(yesterday);
+  if (lastStr === yesterdayStr) {
+    return Math.max(1, currentStreak) + 1;
+  }
+
+  return 1;
+}
+
+export const GRADE_FILTER_OPTIONS: ReadonlyArray<{
+  key: "all" | "P1-P2" | "P3-P4" | "P5-P6";
+  label: string;
+}> = [
+  { key: "all", label: "全部年級" },
+  { key: "P1-P2", label: "小一至小二 (P1–P2)" },
+  { key: "P3-P4", label: "小三至小四 (P3–P4)" },
+  { key: "P5-P6", label: "小五至小六 / 升中 (P5–P6)" },
+];
+
+export function matchesGradeFilter(
+  deckLevel: DeckLevel,
+  filterKey: "all" | "P1-P2" | "P3-P4" | "P5-P6",
+): boolean {
+  if (filterKey === "all") return true;
+  if (filterKey === "P1-P2") {
+    return deckLevel === "P1-P2" || deckLevel === "P2-P3";
+  }
+  if (filterKey === "P3-P4") {
+    return deckLevel === "P3-P4";
+  }
+  return deckLevel === "P5-P6" || deckLevel === "P4-P6" || deckLevel === "S1";
+}
 
 export const PLATFORM_CATEGORIES: ReadonlyArray<{
   key: "verb_table" | "writing_upgrade" | "spelling_traps" | "interview";
@@ -69,39 +214,39 @@ export const PLATFORM_CATEGORIES: ReadonlyArray<{
     key: "verb_table",
     title: "呈分試必考 Verb Table",
     shortTitle: "Verb Table",
-    subtitle: "不規則動詞原式／過去式／過去分詞／進行式＋高小 Phrasal Verbs",
+    subtitle: "按 6 大規律分級掌握不規則動詞原式／過去式／過去分詞／進行式及 Phrasal Verbs",
     badgeTone: "sage",
   },
   {
     key: "writing_upgrade",
     title: "作文「普通字 ➔ 搶分字」升級庫",
     shortTitle: "作文升級庫",
-    subtitle: "替換 happy、big、walk 等基礎詞，附萬能例句即時提升英文寫作分數",
+    subtitle: "由初小至呈分試分級替換普通字，附完整萬能例句即時提升寫作分數",
     badgeTone: "apricot",
   },
   {
     key: "spelling_traps",
-    title: "小學生高頻「串字陷阱／易錯字」",
+    title: "高頻「串字陷阱／易錯字」",
     shortTitle: "串字陷阱",
-    subtitle: "攻克 Wednesday、necessary、quiet/quite 等最易失分雙重字母與易混字",
+    subtitle: "攻克靜音字、同音混淆字與雙重字母長字，附易錯位口訣徹底避坑",
     badgeTone: "ocean",
   },
   {
     key: "interview",
     title: "升小／升中面試高頻詞句",
     shortTitle: "面試高頻句",
-    subtitle: "自我介紹、課外活動、環保與 AI 科技及難忘經歷英語句型聽讀特訓",
+    subtitle: "升小自我介紹至名校 AI／環保思辨金句，配合語音跟讀與句子默書特訓",
     badgeTone: "indigo",
   },
 ];
 
 export const DECK_LEVEL_LABELS: Record<DeckLevel, string> = {
-  "P1-P2": "小一至小二",
-  "P2-P3": "小二至小三",
-  "P3-P4": "小三至小四",
-  "P4-P6": "小四至小六",
-  "P5-P6": "小五至小六",
-  S1: "升中／中一",
+  "P1-P2": "小一至小二 (P1–P2)",
+  "P2-P3": "小二至小三 (P2–P3)",
+  "P3-P4": "小三至小四 (P3–P4)",
+  "P4-P6": "小四至小六 (P4–P6)",
+  "P5-P6": "小五至小六 (P5–P6)",
+  S1: "升中／中一 (S1)",
   ALL: "全階段適用",
 };
 

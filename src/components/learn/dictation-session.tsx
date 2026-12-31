@@ -7,10 +7,13 @@ import {
   BookOpen,
   CheckCircle2,
   Eye,
+  Flame,
   Keyboard,
+  Lightbulb,
   PenLine,
   RotateCcw,
   Sparkles,
+  Star,
   Trophy,
   Volume2,
   XCircle,
@@ -21,12 +24,21 @@ import {
 } from "@/components/learn/speech-controls";
 import {
   DECK_LEVEL_LABELS,
+  computeStarsFromScore,
   normalizeDictationAnswer,
   type LearningDeck,
   type LearningItem,
 } from "@/lib/dictation";
 
 export type SessionMode = "revision" | "test";
+
+export type SessionCompletionPayload = {
+  scorePct: number;
+  stars: number;
+  earnedXp: number;
+  wrongItemIds: string[];
+  correctItemIds: string[];
+};
 
 type VerbFieldKey = "prompt" | "verbPast" | "verbPp" | "verbIng";
 
@@ -42,10 +54,7 @@ type DictationSessionProps = {
   initialMode: SessionMode;
   isMistakeReview?: boolean;
   onExit: () => void;
-  onCompleteMistakes: (
-    wrongItemIds: string[],
-    correctItemIds: string[],
-  ) => Promise<void>;
+  onCompleteSession: (payload: SessionCompletionPayload) => Promise<void>;
 };
 
 const VERB_FIELD_LABELS: Record<VerbFieldKey, string> = {
@@ -71,12 +80,29 @@ function buildVerbMasks(items: LearningItem[]): Record<string, VerbFieldKey[]> {
   return masks;
 }
 
+function StarRow({ stars }: { stars: number }) {
+  return (
+    <div className="dict-stars-row dict-stars-row--lg" aria-label={`獲得 ${stars} 顆星`}>
+      {[1, 2, 3].map((n) => (
+        <Star
+          key={n}
+          size={24}
+          strokeWidth={1.8}
+          className={n <= stars ? "dict-star is-filled" : "dict-star"}
+          fill={n <= stars ? "currentColor" : "none"}
+          aria-hidden="true"
+        />
+      ))}
+    </div>
+  );
+}
+
 export function DictationSession({
   deck,
   initialMode,
   isMistakeReview = false,
   onExit,
-  onCompleteMistakes,
+  onCompleteSession,
 }: DictationSessionProps) {
   const speech = useDictationSpeech(deck.readPunctuation);
   const [mode, setMode] = useState<SessionMode>(initialMode);
@@ -90,6 +116,17 @@ export function DictationSession({
   const [revealed, setRevealed] = useState(false);
   const [results, setResults] = useState<GradedResult[]>([]);
   const [finished, setFinished] = useState(false);
+
+  // Gamification Combo & XP states
+  const [combo, setCombo] = useState(0);
+  const [maxCombo, setMaxCombo] = useState(0);
+  const [earnedXp, setEarnedXp] = useState(0);
+  const [feedbackBanner, setFeedbackBanner] = useState<{
+    key: number;
+    correct: boolean;
+    xpDelta: number;
+    comboCount: number;
+  } | null>(null);
 
   // Verb Table Test state
   const verbMasks = useMemo(() => buildVerbMasks(deck.items), [deck.items]);
@@ -122,6 +159,10 @@ export function DictationSession({
     setRevealed(false);
     setResults([]);
     setFinished(false);
+    setCombo(0);
+    setMaxCombo(0);
+    setEarnedXp(0);
+    setFeedbackBanner(null);
     setVerbAnswers({});
     setVerbGraded(false);
   };
@@ -137,6 +178,21 @@ export function DictationSession({
     isCorrect: boolean,
     userAnswer: string,
   ) => {
+    const nextCombo = isCorrect ? combo + 1 : 0;
+    const nextMaxCombo = Math.max(maxCombo, nextCombo);
+    const stepXp = isCorrect ? 10 + (nextCombo >= 3 ? 5 : 0) : 0;
+    const nextTotalXp = earnedXp + stepXp;
+
+    setCombo(nextCombo);
+    setMaxCombo(nextMaxCombo);
+    setEarnedXp(nextTotalXp);
+    setFeedbackBanner({
+      key: Date.now(),
+      correct: isCorrect,
+      xpDelta: stepXp,
+      comboCount: nextCombo,
+    });
+
     const nextResults: GradedResult[] = [
       ...results,
       {
@@ -162,13 +218,30 @@ export function DictationSession({
     } else {
       speech.stop();
       setFinished(true);
-      const wrongIds = nextResults
+      const correctTotal = nextResults.filter((r) => r.isCorrect).length;
+      const pct =
+        nextResults.length > 0
+          ? Math.round((correctTotal / nextResults.length) * 100)
+          : 0;
+      const stars = computeStarsFromScore(pct);
+      const completionBonus = pct === 100 ? 20 : pct >= 80 ? 10 : 0;
+      const finalXp = nextTotalXp + completionBonus;
+      setEarnedXp(finalXp);
+
+      const wrongItemIds = nextResults
         .filter((r) => !r.isCorrect)
         .map((r) => r.item.id);
-      const correctIds = nextResults
+      const correctItemIds = nextResults
         .filter((r) => r.isCorrect)
         .map((r) => r.item.id);
-      await onCompleteMistakes(wrongIds, correctIds);
+
+      await onCompleteSession({
+        scorePct: pct,
+        stars,
+        earnedXp: finalXp,
+        wrongItemIds,
+        correctItemIds,
+      });
     }
   };
 
@@ -186,6 +259,10 @@ export function DictationSession({
 
   const handleGradeVerbTable = async () => {
     const graded: GradedResult[] = [];
+    let streak = 0;
+    let bestStreak = 0;
+    let xpAcc = 0;
+
     for (const item of items) {
       const maskedFields = verbMasks[item.id] ?? [];
       let allRight = true;
@@ -205,6 +282,14 @@ export function DictationSession({
         }
       }
 
+      if (allRight) {
+        streak += 1;
+        bestStreak = Math.max(bestStreak, streak);
+        xpAcc += 10 + (streak >= 3 ? 5 : 0);
+      } else {
+        streak = 0;
+      }
+
       graded.push({
         item,
         isCorrect: allRight,
@@ -213,17 +298,39 @@ export function DictationSession({
       });
     }
 
+    const correctTotal = graded.filter((r) => r.isCorrect).length;
+    const pct =
+      graded.length > 0 ? Math.round((correctTotal / graded.length) * 100) : 0;
+    const stars = computeStarsFromScore(pct);
+    const completionBonus = pct === 100 ? 20 : pct >= 80 ? 10 : 0;
+    const finalXp = xpAcc + completionBonus;
+
     setResults(graded);
+    setMaxCombo(bestStreak);
+    setEarnedXp(finalXp);
     setVerbGraded(true);
-    const wrongIds = graded.filter((r) => !r.isCorrect).map((r) => r.item.id);
-    const correctIds = graded.filter((r) => r.isCorrect).map((r) => r.item.id);
-    await onCompleteMistakes(wrongIds, correctIds);
+
+    const wrongItemIds = graded
+      .filter((r) => !r.isCorrect)
+      .map((r) => r.item.id);
+    const correctItemIds = graded
+      .filter((r) => r.isCorrect)
+      .map((r) => r.item.id);
+
+    await onCompleteSession({
+      scorePct: pct,
+      stars,
+      earnedXp: finalXp,
+      wrongItemIds,
+      correctItemIds,
+    });
   };
 
   const correctCount = results.filter((r) => r.isCorrect).length;
   const totalCount = results.length || items.length;
   const scorePct =
     totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+  const earnedStars = computeStarsFromScore(scorePct);
 
   return (
     <div className="dict-session">
@@ -276,6 +383,15 @@ export function DictationSession({
         </div>
         <h1>{deck.title}</h1>
         {deck.description ? <p>{deck.description}</p> : null}
+        {deck.ruleTip ? (
+          <div className="dict-rule-tip-banner" role="note">
+            <Lightbulb size={16} strokeWidth={2} aria-hidden="true" />
+            <span>
+              <strong>學習口訣：</strong>
+              {deck.ruleTip}
+            </span>
+          </div>
+        ) : null}
       </header>
 
       {/* Shared Free Web Speech API Controls */}
@@ -458,11 +574,16 @@ export function DictationSession({
               <div className="dict-score-left">
                 <Trophy size={26} strokeWidth={2} aria-hidden="true" />
                 <div>
-                  <strong>
-                    測驗完成！得分：{correctCount} / {totalCount}（{scorePct}%）
-                  </strong>
+                  <div className="dict-score-top-row">
+                    <strong>
+                      測驗完成！得分：{correctCount} / {totalCount}（{scorePct}%）
+                    </strong>
+                    <StarRow stars={earnedStars} />
+                  </div>
                   <p>
-                    下方已為答錯欄位標紅並顯示正確串法；已登入會員的錯題會自動收錄至「錯題重溫本」。
+                    獲得 <strong>+{earnedXp} XP</strong>
+                    {maxCombo >= 3 ? ` · 最高連擊 🔥 Combo x${maxCombo}` : ""}
+                    。下方已為答錯欄位標紅並顯示正確串法。
                   </p>
                 </div>
               </div>
@@ -590,13 +711,23 @@ export function DictationSession({
                 <Trophy size={28} strokeWidth={2} aria-hidden="true" />
               </span>
               <h2>模擬默書完成！</h2>
+              <StarRow stars={earnedStars} />
               <p className="dict-summary-score">
                 {correctCount} / {totalCount} 題正確（{scorePct}%）
               </p>
+              <div className="dict-summary-xp-pills">
+                <span className="dict-xp-pill">+{earnedXp} XP</span>
+                {maxCombo >= 3 ? (
+                  <span className="dict-combo-pill">
+                    <Flame size={13} strokeWidth={2.2} aria-hidden="true" />
+                    <span>最高連擊 Combo x{maxCombo}</span>
+                  </span>
+                ) : null}
+              </div>
               <p className="dict-summary-sub">
                 {results.some((r) => !r.isCorrect)
-                  ? "已登入會員的答錯題目已自動加入「錯題重溫本」，隨時可一鍵重練。"
-                  : "太棒了！全部題目一次過關！"}
+                  ? "已登入會員的星級、經驗值及錯題已自動同步至個人檔案。"
+                  : "太棒了！全部題目一次過關，滿星通關！"}
               </p>
             </div>
 
@@ -670,9 +801,18 @@ export function DictationSession({
         ) : currentItem ? (
           <div className="dict-test-stage">
             <div className="dict-test-stage-top">
-              <span className="dict-progress-pill">
-                第 {currentIndex + 1} / {items.length} 題
-              </span>
+              <div className="dict-test-status-left">
+                <span className="dict-progress-pill">
+                  第 {currentIndex + 1} / {items.length} 題
+                </span>
+                <span className="dict-xp-live-pill">+{earnedXp} XP</span>
+                {combo >= 3 ? (
+                  <span className="dict-combo-pill">
+                    <Flame size={13} strokeWidth={2.2} aria-hidden="true" />
+                    <span>Combo x{combo}</span>
+                  </span>
+                ) : null}
+              </div>
 
               <div className="dict-submode-switch">
                 <button
@@ -707,6 +847,35 @@ export function DictationSession({
                 </button>
               </div>
             </div>
+
+            {feedbackBanner ? (
+              <div
+                key={feedbackBanner.key}
+                className={
+                  feedbackBanner.correct
+                    ? "dict-step-toast is-correct"
+                    : "dict-step-toast is-wrong"
+                }
+                role="status"
+              >
+                {feedbackBanner.correct ? (
+                  <>
+                    <CheckCircle2 size={15} strokeWidth={2.2} aria-hidden="true" />
+                    <span>
+                      上一題答對！<strong>+{feedbackBanner.xpDelta} XP</strong>
+                      {feedbackBanner.comboCount >= 3
+                        ? ` · 🔥 Combo x${feedbackBanner.comboCount} 連擊加成！`
+                        : ""}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <XCircle size={15} strokeWidth={2.2} aria-hidden="true" />
+                    <span>上一題已記下，測驗結束後可查看詳解並重溫。</span>
+                  </>
+                )}
+              </div>
+            ) : null}
 
             <div className="dict-audio-prompt-box">
               <button
@@ -794,7 +963,7 @@ export function DictationSession({
                         }
                       >
                         <CheckCircle2 size={16} strokeWidth={2} aria-hidden="true" />
-                        <span>我寫對了</span>
+                        <span>我寫對了 (+10 XP)</span>
                       </button>
                       <button
                         type="button"
