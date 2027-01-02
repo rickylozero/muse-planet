@@ -1,0 +1,63 @@
+name: Sync EDB Schools
+
+on:
+  schedule:
+    # 每週日香港時間凌晨 03:30（UTC 週六 19:30）自動同步香港教育局全港學校基本資料
+    - cron: "30 19 * * 6"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "僅測試下載、解析與欄位對應，不寫入 Supabase"
+        required: false
+        default: false
+        type: boolean
+      limit:
+        description: "單次最多同步筆數（0 代表全量同步；可輸入例如 10 進行小批量測試）"
+        required: false
+        default: "0"
+        type: string
+
+concurrency:
+  group: sync-edb-schools
+  cancel-in-progress: false
+
+jobs:
+  sync-schools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run EDB schools CSV sync
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SYNC_DRY_RUN: ${{ inputs.dry_run || false }}
+          SYNC_LIMIT: ${{ github.event_name == 'schedule' && '0' || inputs.limit || '0' }}
+        run: |
+          if [ "$SYNC_DRY_RUN" != "true" ]; then
+            if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+              echo "Error: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY GitHub Secrets must be configured." >&2
+              exit 1
+            fi
+          fi
+
+          ARGS="--batch-size=100 --limit=${SYNC_LIMIT}"
+          if [ "$SYNC_DRY_RUN" = "true" ]; then
+            ARGS="${ARGS} --dry-run"
+          fi
+
+          node scripts/sync-edb-schools.mjs $ARGS
